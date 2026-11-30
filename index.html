@@ -103,6 +103,7 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
  <label class="btn" for="file">모델 열기</label>
  <input type="file" id="file" accept=".glb,.gltf,.obj" hidden>
  <select id="unit" class="btn sm" aria-label="모델 단위" hidden><option value="auto">단위 자동</option><option value="m">m</option><option value="cm">cm</option><option value="mm">mm</option></select>
+ <label class="chk" style="margin:0 4px"><input type="checkbox" id="tLines"> 선</label><label class="chk" style="margin:0 8px 0 4px"><input type="checkbox" id="tShadow"> 그림자</label>
  <button class="btn pri" id="png2">PNG 저장</button>
  <button class="btn sm" id="zup" hidden title="Rhino에서 Z축이 위로 나온 OBJ일 때">Z-up 돌리기</button>
 </header>
@@ -118,9 +119,9 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
 
  <section class="pane on" id="p-mat">
   <h2>모델 안의 재질 묶음</h2>
-  <p class="hint">줄을 누르거나 화면에서 객체를 클릭하면 같은 재질끼리 한 번에 골라져요. Shift+클릭은 그 객체 하나만.</p>
+  <p class="hint">"자동으로 재질 넣기"를 누르면 레이어(재질) 이름과 원래 색을 보고 견본에서 알아서 골라 넣어요. 직접 바꾸려면 줄을 누르거나 화면에서 객체를 클릭하세요. Shift+클릭은 그 객체 하나만.</p>
   <div class="rows" id="groups"></div>
-  <div class="seg" style="margin-top:8px"><button class="btn sm" id="auto">이름으로 자동 추천</button><button class="btn sm" id="allwhite">전체 흰 모형</button><button class="btn sm" id="allorig">전부 원래 색</button></div>
+  <div class="seg" style="margin-top:8px"><button class="btn pri sm" id="auto">자동으로 재질 넣기</button><button class="btn sm" id="allwhite">전체 흰 모형</button><button class="btn sm" id="allorig">전부 원래 색</button></div>
   <div class="box" id="selbox"><span id="seltxt">아직 고른 묶음이 없어요.</span></div>
   <h2>재질 견본</h2>
   <div class="seg" id="cats" style="margin-bottom:10px"></div>
@@ -241,7 +242,7 @@ const S={tab:'mat',sel:null,
  light:{az:110,alt:40,sun:2.8,suncol:'#fff1de',soft:3,shadow:.9,amb:.6,shcol:'#dfe6f0',ao:false,aoI:.8,exp:1},
  look:{mode:'collage',lineW:0,lineA:.8,lineC:'#2a2b2e',bg:'grad',c1:'#dce3ea',c2:'#f5f3ee',grain:.35,vig:.22,sat:.95,warm:.1,con:1,bri:0,gloss:.35},
  shot:{aspect:'화면',fov:45,vcorr:false},shots:[],
- ppl:{style:'water',fig:null,seed:1},exp:{size:2400}};
+ ppl:{style:'water',fig:null,seed:1},exp:{size:2400},ui:{lines:true,shadow:false}};
 let modelName='', unitMode='auto', zup=false, dirty=true;
 const mark=()=>{dirty=true};
 
@@ -449,7 +450,7 @@ const LIB=[
 const texCache=new Map();
 function texDims(it,L){if(it.w)return[Math.min(it.w,L),Math.min(it.h,L)];const[w,h]=it.size;return w>=h?[L,Math.round(L*h/w)]:[Math.round(L*w/h),L]}
 function drawTex(it,L){const[W,H]=texDims(it,L),c=cvs(W,H),g=c.getContext('2d');it.draw(g,W,H,RNG(it.id.length*977+it.id.charCodeAt(0)*13+7),c,Math.max(W,H)/1024);return c}
-function libThumb(it){if(it.thumb||it.special)return it.thumb;const c=drawTex(it,200),t=cvs(96,96),[W,H]=[c.width,c.height],k=Math.max(96/W,96/H);t.getContext('2d').drawImage(c,0,0,96/k,96/k,0,0,96,96);it.thumb=t.toDataURL();return it.thumb}
+function libThumb(it){if(it.thumb||it.special)return it.thumb;const c=drawTex(it,200),t=cvs(96,96),[W,H]=[c.width,c.height],k=Math.max(96/W,96/H);t.getContext('2d').drawImage(c,0,0,96/k,96/k,0,0,96,96);{const d=t.getContext('2d').getImageData(0,0,96,96).data;let r=0,g=0,b=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2]}const n=d.length/4;it.avg=[r/n,g/n,b/n]}it.thumb=t.toDataURL();return it.thumb}
 function libTex(it){if(texCache.has(it.id))return texCache.get(it.id);const c=drawTex(it,1024);
  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=renderer.capabilities.getMaxAnisotropy();libThumb(it);texCache.set(it.id,t);return t}
 
@@ -461,9 +462,7 @@ const COLLAGE=`if(uMode>.5){vec3 cb=diffuseColor.rgb;float csh=1.;
  float craw=getShadow(directionalShadowMap[0],cds.shadowMapSize,1.,cds.shadowBias,cds.shadowRadius,vDirectionalShadowCoord[0]);
  csh=mix(1.,smoothstep(.5-uSoftS,.5+uSoftS,craw),step(.001,cds.shadowIntensity));
 #endif
- float cnl=dot(normal,directionalLights[0].direction);float cup=inverseTransformDirection(normal,viewMatrix).y;
- float clit=step(.0,cnl)*csh;vec3 cL=cb*uLit*(cnl>.55?1.:.87);vec3 cS=cb*uShade*(cup>.7?1.07:1.);
- outgoingLight=mix(cS,cL,clit)*uExp;}
+ outgoingLight=mix(cb*uShade,cb,csh)*uExp;}
 #include <opaque_fragment>`;
 function collagePatch(sh){Object.assign(sh.uniforms,G);sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uMode,uExp,uSoftS;uniform vec3 uShade,uLit;').replace('#include <opaque_fragment>',COLLAGE)}
 /* ---------- 삼평면 매핑 재질: UV 없이 실제 크기로 패턴을 붙임 ---------- */
@@ -571,7 +570,7 @@ function applyLight(){const L=S.light,az=L.az*Math.PI/180,al=L.alt*Math.PI/180,d
  sun.target.position.copy(center);sun.position.copy(sun.target.position).addScaledVector(d,radius*3.2);sun.intensity=L.sun;sun.color.set(L.suncol);
  sun.shadow.radius=L.soft;sun.shadow.intensity=L.shadow;hemi.intensity=L.amb;hemi.color.set(L.shcol);scene.environmentIntensity=.12+L.amb*.12;
  const col=S.look.mode==='collage';gtao.enabled=L.ao&&!col;gtao.blendIntensity=L.aoI;renderer.toneMappingExposure=L.exp;
- if(col){sun.shadow.radius=1.2;G.uSoftS.value=.04+L.soft*.018}
+ if(col){sun.shadow.radius=1.2;G.uSoftS.value=.04+L.soft*.018}if(!S.ui.shadow)sun.shadow.intensity=0;
  const sc=new THREE.Color(L.suncol),k=Math.min(1.25,Math.max(.7,.68+L.sun*.12));G.uLit.value.setRGB(1,1,1).lerp(sc,.35).multiplyScalar(k);
  G.uShade.value.set(L.shcol).multiplyScalar(.7).lerp(new THREE.Color(1,1,1),1-L.shadow*.85);G.uShade.value.multiplyScalar(.85+L.amb*.1);G.uExp.value=L.exp;mark()}
 const bgTex=(()=>{const c=cvs(4,256);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t})();
@@ -738,8 +737,20 @@ $('#tint').oninput=e=>{clearTimeout(tintT);tintT=setTimeout(()=>setA({tint:e.tar
 $('#mscale').oninput=e=>{const v=+(2**+e.target.value).toFixed(2);$('#mscaleo').textContent=v.toFixed(2)+'×';clearTimeout(scT);scT=setTimeout(()=>setA({scale:v}),80)};let scT;
 $('#rot').onclick=()=>{const a=curA()||defA();setA({rot:((a.rot||0)+90)%180})};
 $('#resetm').onclick=()=>{if(S.sel&&S.sel.type==='obj'){const ud=S.sel.it.mesh.userData;if(ud.ov)delete ud.ov[S.sel.it.i??0];applyItem(S.sel.it);buildGroups();updateSel();save();mark()}else setA(defA())};
-const AUTO=[[/glass|유리|window|창/i,'glass'],[/brick|벽돌/i,'brick'],[/concrete|콘크리트|conc/i,'concrete'],[/ply|합판|plywood/i,'ply'],[/floor|마루|deck|stair|계단/i,'oak'],[/wood|목재|timber|cedar/i,'wood'],[/steel|metal|금속|iron|alum/i,'metal'],[/tile|타일/i,'tile'],[/grass|잔디|lawn/i,'grass'],[/gravel|자갈/i,'gravel'],[/wall|벽|plaster/i,'plaster'],[/corten|rust/i,'corten'],[/poly|pc/i,'poly'],[/terrazzo|테라조/i,'terrazzo']];
-$('#auto').onclick=()=>{let n=0;for(const g of groups.values()){const m=AUTO.find(([re])=>re.test(g.key));if(m){g.a={...defA(),mat:m[1]};n++}}applyAll();buildGroups();updateSel();save();toast(n?`${n}개 묶음에 재질을 추천했어요`:'이름에서 알아볼 만한 재질이 없었어요')};
+const AUTO=[[/glass|유리|window|창|pane/i,'유리'],[/brick|벽돌|조적/i,'벽돌'],[/concrete|콘크리트|conc|slab|슬래브|column|기둥|wall|벽|plaster|미장/i,'콘크리트·미장'],
+ [/ply|합판|wood|목재|나무|timber|cedar|oak|floor|마루|deck|데크|stair|계단|door|문|shelf|선반|table|책상|desk|cabinet/i,'목재'],[/steel|metal|금속|철|iron|alum|frame|프레임|rail|난간|mullion|roof|지붕|pipe/i,'금속'],
+ [/tile|타일/i,'타일'],[/stone|돌|석|marble|granite|rock/i,'돌'],[/sofa|cush|rug|carpet|curtain|fabric|bed|침대|소파|커튼|러그|패브릭|천/i,'패브릭'],
+ [/leaf|plant|tree|grass|식물|나무잎|잎|잔디|vegetation|shrub|garden|정원/i,'식물'],[/ground|site|terrain|land|대지|바닥|지면|road|도로|paving|포장|path/i,'조경·바닥'],[/paper|종이/i,'종이']];
+const FALLBACK={'유리':'glass','식물':'grass','패브릭':'fabric'};
+const cdist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+function autoPick(g){const txt=[g.key,...g.items.slice(0,6).map(i=>i.mesh.name||'')].join(' '),hex=parseInt(g.color.slice(1),16),col=[hex>>16,hex>>8&255,hex&255];
+ let cat=(AUTO.find(([re])=>re.test(g.key))||AUTO.find(([re])=>re.test(txt))||[])[1];if(g.key==='__ground')cat='조경·바닥';
+ const usable=LIB.filter(it=>!it.special&&it.avg&&it.id!=='paint');
+ let cands=cat?usable.filter(it=>it.cat===cat):[];if(cat==='식물'&&!cands.length)cands=usable.filter(it=>it.id==='grass');if(cat==='유리')cands=[...cands,...usable.filter(it=>it.id==='glass')];
+ if(cands.some(it=>it.user))cands=cands.filter(it=>it.user||it.id==='glass');
+ if(!cands.length){const pool=usable.filter(it=>!['유리','식물','종이','특이 재질'].includes(it.cat)&&!it.opacity);cands=pool.some(it=>it.user)?pool.filter(it=>it.user):pool}
+ if(!cands.length)return null;cands.sort((a,b)=>cdist(a.avg,col)-cdist(b.avg,col));return cands[0]}
+$('#auto').onclick=()=>{let n=0;for(const g of groups.values()){const it=autoPick(g);if(it){g.a={...defA(),mat:it.id,rot:it.rot||0};n++}}items.forEach(i=>delete i.mesh.userData.ov);applyAll();buildGroups();updateSel();save();toast(`${n}개 묶음에 재질을 넣었어요`)};
 $('#allwhite').onclick=()=>{for(const g of groups.values())g.a=/glass|유리/i.test(g.key)?{...defA(),mat:'glass'}:{...defA(),mat:'plaster'};items.forEach(i=>delete i.mesh.userData.ov);applyAll();buildGroups();updateSel();save()};
 $('#allorig').onclick=()=>{for(const g of groups.values())g.a=defA();items.forEach(i=>delete i.mesh.userData.ov);applyAll();buildGroups();updateSel();save()};
 
@@ -751,12 +762,12 @@ $$('.tab').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;$$('.tab').forEach(x=>x.s
 /* ---------- 저장 (이 브라우저) ---------- */
 let saved={},saveT;
 function save(){clearTimeout(saveT);saveT=setTimeout(()=>{if(!modelName)return;const ov={};items.forEach(it=>{if(it.mesh.userData.ov)ov[it.mesh.userData.idx]=it.mesh.userData.ov});
- const data={a:Object.fromEntries([...groups.values()].map(g=>[g.key,g.a])),ov,light:S.light,look:S.look,shot:S.shot,shots:S.shots,cam:{p:camera.position.toArray(),t:controls.target.toArray()},people:pplGroup.children.map(p=>({...p.userData.spec,pos:p.position.toArray()})),ppl:{style:S.ppl.style,seed:S.ppl.seed},exp:S.exp};
+ const data={a:Object.fromEntries([...groups.values()].map(g=>[g.key,g.a])),ov,light:S.light,look:S.look,shot:S.shot,shots:S.shots,cam:{p:camera.position.toArray(),t:controls.target.toArray()},people:pplGroup.children.map(p=>({...p.userData.spec,pos:p.position.toArray()})),ppl:{style:S.ppl.style,seed:S.ppl.seed},exp:S.exp,ui:S.ui};
  try{localStorage.setItem('collage:'+modelName,JSON.stringify(data))}catch(e){}},400)}
 function loadSaved(){saved={};try{saved=JSON.parse(localStorage.getItem('collage:'+modelName)||'{}')||{}}catch(e){}
  if(saved.a)for(const [k,a] of Object.entries(saved.a))if(groups.has(k)&&libById(a.mat))groups.get(k).a={...defA(),...a};
  if(saved.ov)items.forEach(it=>{const o=saved.ov[it.mesh.userData.idx];if(o)it.mesh.userData.ov=o});
- ['light','look','shot','exp'].forEach(k=>saved[k]&&Object.assign(S[k],saved[k]));Object.assign(S.look,{mode:'collage',lineW:0,grain:Math.min(S.look.grain,.35)});S.light.ao=false;S.shot.aspect='화면';S.shots=saved.shots||[];if(saved.ppl)Object.assign(S.ppl,saved.ppl);syncAll();renderFigs();
+ ['light','look','shot','exp'].forEach(k=>saved[k]&&Object.assign(S[k],saved[k]));if(saved.ui)Object.assign(S.ui,saved.ui);Object.assign(S.look,{mode:'collage',lineW:S.ui.lines?1:0,grain:0,vig:0,lineA:.85,lineC:'#2a2b2e'});$('#tLines').checked=S.ui.lines;$('#tShadow').checked=S.ui.shadow;S.light.ao=false;S.shot.aspect='화면';S.shots=saved.shots||[];if(saved.ppl)Object.assign(S.ppl,saved.ppl);syncAll();renderFigs();
  if(saved.cam){camera.position.fromArray(saved.cam.p);controls.target.fromArray(saved.cam.t);controls.update()}else homeView()}
 
 /* ---------- 모델 불러오기 ---------- */
@@ -794,6 +805,9 @@ async function saveFile(name,blob,preview){if(!dl&&window.claude&&window.claude.
  else{const a=document.createElement('a');a.href=u;a.download=name;a.click();$('#dtitle').textContent=name;$('#dmsg').textContent='이 화면에서는 파일 저장이 막혀 있을 수 있어요. 받아지지 않았다면 Claude 앱이나 브라우저에서 이 페이지를 직접 열어 주세요.';$('#dimg').hidden=true;$('#dlg').showModal()}}
 $('#dclose').onclick=()=>$('#dlg').close();
 $('#png2').onclick=()=>$('#png').click();
+$('#tLines').checked=S.ui.lines;$('#tShadow').checked=S.ui.shadow;
+$('#tLines').onchange=e=>{S.ui.lines=e.target.checked;S.look.lineW=S.ui.lines?1:0;applyLook();save()};
+$('#tShadow').onchange=e=>{S.ui.shadow=e.target.checked;applyLight();save()};
 const toBlob=c=>new Promise(r=>c.toBlob(r,'image/png'));
 $('#png').onclick=async()=>{if(!model)return;const[w,h]=dims();toast('이미지 만드는 중…');await nextFrame();const c=atSize(w,h,()=>{composer.render();return grab()});saveFile(`${base()}_${w}x${h}.png`,await toBlob(c),true)};
 function ratio(num,den,mask){const w=num.width,h=num.height,a=num.getContext('2d').getImageData(0,0,w,h).data,b=den.getContext('2d').getImageData(0,0,w,h).data,m=mask?mask.getContext('2d').getImageData(0,0,w,h).data:null,o=new ImageData(w,h),p=o.data;
