@@ -461,7 +461,7 @@ const COLLAGE=`if(uMode>.5){vec3 cb=diffuseColor.rgb;float csh=1.;
 #if defined(USE_SHADOWMAP)&&NUM_DIR_LIGHT_SHADOWS>0
  DirectionalLightShadow cds=directionalLightShadows[0];
  float craw=getShadow(directionalShadowMap[0],cds.shadowMapSize,1.,cds.shadowBias,cds.shadowRadius,vDirectionalShadowCoord[0]);
- float cnl=dot(normal,directionalLights[0].direction);if(cnl<.1)craw=0.;
+ float cnl=dot(normal,directionalLights[0].direction);if(cnl<.22)craw=0.;
  csh=mix(1.,smoothstep(.5-uSoftS,.5+uSoftS,craw),step(.001,cds.shadowIntensity));
 #endif
  outgoingLight=mix(cb*uShade,cb,csh)*uExp;}
@@ -572,7 +572,7 @@ function applyLightOnly(){applyLight(true)}
 const sunDir=new THREE.Vector3(0,1,0);
 function fitShadow(){const inside=typeof lastCut==='number'&&lastCut<Infinity,c=inside?controls.target.clone():center.clone(),R=inside?Math.min(10,radius):radius*1.15,D=inside?40:radius*3.2;
  sun.target.position.copy(c);sun.position.copy(c).addScaledVector(sunDir,D);const sc=sun.shadow.camera;sc.left=-R;sc.right=R;sc.top=R;sc.bottom=-R;sc.near=.1;sc.far=D+(inside?40:radius*4);sc.updateProjectionMatrix();
- sun.shadow.bias=inside?-.0002:-.0004;sun.shadow.normalBias=inside?.008:.025;sun.target.updateMatrixWorld();sun.updateMatrixWorld()}
+ sun.shadow.bias=inside?-.0002:-.0004;sun.shadow.normalBias=inside?.02:.03;sun.target.updateMatrixWorld();sun.updateMatrixWorld()}
 function applyLight(){const L=S.light,az=L.az*Math.PI/180,al=L.alt*Math.PI/180,d=new THREE.Vector3(Math.cos(al)*Math.sin(az),Math.sin(al),Math.cos(al)*Math.cos(az));
  sunDir.copy(d);fitShadow();sun.intensity=L.sun;sun.color.set(L.suncol);
  sun.shadow.radius=L.soft;sun.shadow.intensity=L.shadow;hemi.intensity=L.amb;hemi.color.set(L.shcol);scene.environmentIntensity=.12+L.amb*.12;
