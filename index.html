@@ -477,11 +477,11 @@ function triMat(it,a){const key=`${it.id}|${a.tint}|${a.scale}|${a.rot}`;if(matC
   sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vTP;varying vec3 vTN;').replace('#include <project_vertex>','#include <project_vertex>\nvTP=(modelMatrix*vec4(transformed,1.)).xyz;vTN=normalize(mat3(modelMatrix)*objectNormal);');
   sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uTri;uniform vec2 uSz;uniform float uRot;varying vec3 vTP;varying vec3 vTN;vec2 trp(vec2 p){float c=cos(uRot),s=sin(uRot);return mat2(c,s,-s,c)*p/uSz;}')
    .replace('#include <map_fragment>','vec3 tb=pow(abs(normalize(vTN)),vec3(6.));tb/=tb.x+tb.y+tb.z;vec3 tc=texture2D(uTri,trp(vTP.zy)).rgb*tb.x+texture2D(uTri,trp(vTP.xz)).rgb*tb.y+texture2D(uTri,trp(vTP.xy)).rgb*tb.z;diffuseColor.rgb*=tc;');collagePatch(sh)};
- m.customProgramCacheKey=()=>'tri';matCache.set(key,m);allMats.add(m);return m}
+ m.customProgramCacheKey=()=>'tri';m.shadowSide=THREE.BackSide;matCache.set(key,m);allMats.add(m);return m}
 function origMat(o){const k='o|'+o.uuid;if(matCache.has(k))return matCache.get(k);
  const glass=(o.transmission||0)>0||o.opacity<1||/glass|유리/i.test(o.name||'');
  const m=new THREE.MeshStandardMaterial({color:o.color?o.color.clone():new THREE.Color('#ddd'),roughness:glass?.08:.82,metalness:0,side:THREE.DoubleSide,transparent:glass,opacity:glass?.3:1,depthWrite:!glass,map:o.map||null});
- m.onBeforeCompile=collagePatch;m.customProgramCacheKey=()=>'col';m.userData.base={rough:m.roughness};matCache.set(k,m);allMats.add(m);return m}
+ m.onBeforeCompile=collagePatch;m.customProgramCacheKey=()=>'col';m.shadowSide=THREE.BackSide;m.userData.base={rough:m.roughness};matCache.set(k,m);allMats.add(m);return m}
 const libById=id=>LIB.find(x=>x.id===id)||LIB[0];
 function makeMat(a,orig){if(!a||a.mat==='orig'){if(a&&a.tint&&a.tint!=='#ffffff'){const m=origMat(orig).clone();m.onBeforeCompile=collagePatch;m.customProgramCacheKey=()=>'col';m.color.multiply(new THREE.Color(a.tint));allMats.add(m);return m}return origMat(orig)}const it=LIB.find(x=>x.id===a.mat);return it&&!it.special?triMat(it,a):origMat(orig)}
 
