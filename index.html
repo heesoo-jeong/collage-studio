@@ -370,7 +370,7 @@ function trowel(g,W,H,r,u,n,col,a){for(let i=0;i<n;i++){const x=r()*W,y=r()*H,R=
 function crackle(g,W,H,r,u,n,col,a){for(let i=0;i<n;i++){const x=r()*W,y=r()*H,s=u*(12+r()*20),m=6,pts=Array.from({length:m+1},(_,k)=>{const an=k/m*Math.PI*2,rr=s*(.7+r()*.4);return[Math.cos(an)*rr*1.7,Math.sin(an)*rr*.6]});
   wrapRun(W,H,x,y,s*2,(X,Y)=>{g.strokeStyle=col;g.globalAlpha=a;g.lineWidth=u*1.4;g.beginPath();pts.forEach((p,k)=>k?g.lineTo(X+p[0],Y+p[1]):g.moveTo(X+p[0],Y+p[1]));g.stroke()})}g.globalAlpha=1}
 const terr=(base,chips,big=.15)=>(g,W,H,r,c,u)=>{F(g,W,H,base);for(let i=0;i<1300;i++){const x=r()*W,y=r()*H,s=u*(3+r()*(r()<big?22:8)),n=5+(r()*3|0),a0=r()*7,cl=chips[(r()*chips.length)|0],pts=Array.from({length:n},(_,k)=>{const a=a0+k/n*Math.PI*2,rr=s*(.6+r()*.5);return[Math.cos(a)*rr,Math.sin(a)*rr]});g.fillStyle=cl;wrapRun(W,H,x,y,s*1.2,(X,Y)=>poly(g,pts,X,Y))}grain(c,5,r)};
-const CATS=['전체','콘크리트·미장','벽돌','돌','목재','타일','금속','조경·바닥','기타'];
+const CATS=['전체','내 재질','콘크리트·미장','벽돌','돌','목재','타일','금속','조경·바닥','기타'];
 const LIB=[
  {id:'orig',name:'원래 색',cat:'기타',special:true},
  /* 콘크리트·미장 */
@@ -481,8 +481,8 @@ function origMat(o){const k='o|'+o.uuid;if(matCache.has(k))return matCache.get(k
  const glass=(o.transmission||0)>0||o.opacity<1||/glass|유리/i.test(o.name||'');
  const m=new THREE.MeshStandardMaterial({color:o.color?o.color.clone():new THREE.Color('#ddd'),roughness:glass?.08:.82,metalness:0,side:THREE.DoubleSide,transparent:glass,opacity:glass?.3:1,depthWrite:!glass,map:o.map||null});
  m.onBeforeCompile=collagePatch;m.customProgramCacheKey=()=>'col';m.userData.base={rough:m.roughness};matCache.set(k,m);allMats.add(m);return m}
-const libById=id=>LIB.find(x=>x.id===id);
-function makeMat(a,orig){if(!a||a.mat==='orig'){if(a&&a.tint&&a.tint!=='#ffffff'){const m=origMat(orig).clone();m.onBeforeCompile=collagePatch;m.customProgramCacheKey=()=>'col';m.color.multiply(new THREE.Color(a.tint));allMats.add(m);return m}return origMat(orig)}return triMat(libById(a.mat),a)}
+const libById=id=>LIB.find(x=>x.id===id)||LIB[0];
+function makeMat(a,orig){if(!a||a.mat==='orig'){if(a&&a.tint&&a.tint!=='#ffffff'){const m=origMat(orig).clone();m.onBeforeCompile=collagePatch;m.customProgramCacheKey=()=>'col';m.color.multiply(new THREE.Color(a.tint));allMats.add(m);return m}return origMat(orig)}const it=LIB.find(x=>x.id===a.mat);return it&&!it.special?triMat(it,a):origMat(orig)}
 
 /* ---------- 모델 ---------- */
 let model=null,groups=new Map(),items=[],ground=null,radius=10,hgt=3,baseY=0,center=new THREE.Vector3();
@@ -531,9 +531,19 @@ function buildGroups(){const el=$('#groups');el.innerHTML=[...groups.values()].m
  return `<button class="row${sel?' sel':''}" data-k="${esc(g.key)}"><span class="sw" style="${swatchStyle(g.a,g.color)}"></span><span class="nm">${esc(g.label)}</span><span class="ct">${esc(it.name)} · ${g.items.length}</span></button>`}).join('');
  el.querySelectorAll('.row').forEach(b=>b.onclick=()=>selectGroup(b.dataset.k))}
 let libCat='전체';
+/* 내 재질: GitHub 저장소의 textures 폴더에 올린 이미지를 견본으로 추가 */
+const REPO='heesoo-jeong/collage-studio';
+async function loadUserTextures(){let list;try{const r=await fetch(`https://api.github.com/repos/${REPO}/contents/textures`);if(!r.ok)return;list=await r.json()}catch(e){return}
+ const files=(Array.isArray(list)?list:[]).filter(f=>f.type==='file'&&/\.(jpe?g|png|webp)$/i.test(f.name));if(!files.length)return;
+ const onPages=location.hostname.endsWith('github.io');const items=[];
+ await Promise.all(files.map(f=>new Promise(res=>{const base=f.name.replace(/\.[^.]+$/,'');const m=base.match(/^(.*?)[_ ]+([\d.]+)\s*[x×X]\s*([\d.]+)\s*(mm|cm|m)?$/);
+  let name=base,w=1,h=1;if(m){name=m[1]||base;w=+m[2];h=+m[3];const u=m[4]||(w>20&&h>20?'mm':'m');const k=u==='mm'?.001:u==='cm'?.01:1;w*=k;h*=k}
+  const img=new Image();img.crossOrigin='anonymous';img.onload=()=>{items.push({id:'u_'+f.sha.slice(0,10),name:name.replace(/[_-]+/g,' ').trim()||'내 재질',cat:'내 재질',size:[w||1,h||1],rough:.9,user:true,draw:(g,W,H)=>g.drawImage(img,0,0,W,H)});res()};img.onerror=()=>res();
+  img.src=onPages?'textures/'+encodeURIComponent(f.name):f.download_url})));
+ items.sort((a,b)=>a.name.localeCompare(b.name,'ko'));LIB.splice(1,0,...items);items.forEach(libThumb);buildLib();if(model){applyAll();buildGroups();updateSel()}toast(`내 재질 ${items.length}개를 불러왔어요`)}
 function buildLib(){$('#cats').innerHTML=CATS.map(k=>`<button class="btn sm" data-c="${k}" aria-pressed="${k===libCat}">${k}</button>`).join('');
  $$('#cats .btn').forEach(b=>b.onclick=()=>{libCat=b.dataset.c;buildLib()});
- $('#lib').innerHTML=LIB.filter(it=>libCat==='전체'||it.cat===libCat).map(it=>`<button class="tile" data-id="${it.id}" title="${esc(it.name)}"><span class="im" style="${it.special?'background:conic-gradient(#c8553d 0 25%,#2f6690 0 50%,#f2c14e 0 75%,#4f7c5d 0)':it.thumb?`background-image:url(${it.thumb})`:''}"></span><span>${esc(it.name)}</span></button>`).join('');
+ $('#lib').innerHTML=LIB.filter(it=>libCat==='전체'||it.cat===libCat).map(it=>`<button class="tile" data-id="${it.id}" title="${esc(it.name)}"><span class="im" style="${it.special?'background:conic-gradient(#c8553d 0 25%,#2f6690 0 50%,#f2c14e 0 75%,#4f7c5d 0)':it.thumb?`background-image:url(${it.thumb})`:''}"></span><span>${esc(it.name)}</span></button>`).join('')||'<p class="hint" style="grid-column:1/-1">아직 없어요. GitHub 저장소의 textures 폴더에 이미지를 올리면 여기에 생겨요.</p>';
  $$('#lib .tile').forEach(b=>b.onclick=()=>{const id=b.dataset.id,it=libById(id);setA({mat:id,tint:id==='paint'?($('#tint').value==='#ffffff'?'#f2f1ed':$('#tint').value):'#ffffff',scale:1,rot:it.rot||0})});updateSel()}
 function selectGroup(key){S.sel={type:'group',key};outline.selectedObjects=groups.get(key).items.map(i=>i.mesh);buildGroups();updateSel();mark();
  const r=$(`#groups .row[data-k="${CSS.escape(key)}"]`);r&&r.scrollIntoView({block:'nearest'})}
@@ -816,7 +826,7 @@ $('#layers').onclick=async()=>{if(!model)return;const[w,h]=dims();const btn=$('#
  catch(e){console.error(e);toast('레이어를 만들지 못했어요')}finally{btn.disabled=false;btn.textContent='레이어 묶음 (PSD+PNG)'}};
 
 /* ---------- 시작 ---------- */
-buildLib();(async()=>{for(const it of LIB){if(it.special)continue;libThumb(it);const el=$(`#lib .tile[data-id="${it.id}"] .im`);if(el)el.style.backgroundImage=`url(${it.thumb})`;await new Promise(r=>setTimeout(r,0))}if(model){buildGroups()}})();
+buildLib();loadUserTextures();(async()=>{for(const it of LIB){if(it.special)continue;libThumb(it);const el=$(`#lib .tile[data-id="${it.id}"] .im`);if(el)el.style.backgroundImage=`url(${it.thumb})`;await new Promise(r=>setTimeout(r,0))}if(model){buildGroups()}})();
 renderFigs();syncAll();layout();
 showLoad('고양이 집 모델 불러오는 중…',.02);
 {const urls=['/_blob/2859e9b3c4d34e8479d9dc22a97c9a46','model.glb'];const tryLoad=i=>gltfL.load(urls[i],g=>{setModel(g.scene,'cat_house_full_v4.glb');over.hidden=true},x=>{if(x.total)showLoad('고양이 집 모델 불러오는 중…',x.loaded/x.total)},e=>{if(i+1<urls.length)return tryLoad(i+1);console.error(e);showLoad('예시 모델을 못 불러왔어요. 위의 "모델 열기"로 GLB나 OBJ를 열어 주세요.',0)});tryLoad(0)}
