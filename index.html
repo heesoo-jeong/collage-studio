@@ -461,7 +461,7 @@ const COLLAGE=`if(uMode>.5){vec3 cb=diffuseColor.rgb;float csh=1.;
 #if defined(USE_SHADOWMAP)&&NUM_DIR_LIGHT_SHADOWS>0
  DirectionalLightShadow cds=directionalLightShadows[0];
  float craw=getShadow(directionalShadowMap[0],cds.shadowMapSize,1.,cds.shadowBias,cds.shadowRadius,vDirectionalShadowCoord[0]);
- float cnl=dot(normal,directionalLights[0].direction);if(cnl<.22)craw=0.;
+ vec3 cfn=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));if(dot(cfn,vViewPosition)<0.)cfn=-cfn;float cnl=dot(cfn,directionalLights[0].direction);if(cnl<.12)craw=0.;
  csh=mix(1.,smoothstep(.5-uSoftS,.5+uSoftS,craw),step(.001,cds.shadowIntensity));
 #endif
  outgoingLight=mix(cb*uShade,cb,csh)*uExp;}
