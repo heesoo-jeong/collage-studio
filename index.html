@@ -533,14 +533,18 @@ function buildGroups(){const el=$('#groups');el.innerHTML=[...groups.values()].m
 let libCat='전체';
 /* 내 재질: GitHub 저장소의 textures 폴더에 올린 이미지를 견본으로 추가 */
 const REPO='heesoo-jeong/collage-studio';
-async function loadUserTextures(){let list;try{const r=await fetch(`https://api.github.com/repos/${REPO}/contents/textures`);if(!r.ok)return;list=await r.json()}catch(e){return}
- const files=(Array.isArray(list)?list:[]).filter(f=>f.type==='file'&&/\.(jpe?g|png|webp)$/i.test(f.name));if(!files.length)return;
+async function loadUserTextures(){let tree;try{const r=await fetch(`https://api.github.com/repos/${REPO}/git/trees/main?recursive=1`);if(!r.ok)return;tree=(await r.json()).tree}catch(e){return}
+ const files=(tree||[]).filter(f=>f.type==='blob'&&f.path.startsWith('textures/')&&/\.(jpe?g|png|webp)$/i.test(f.path));if(!files.length)return;
  const onPages=location.hostname.endsWith('github.io');const items=[];
- await Promise.all(files.map(f=>new Promise(res=>{const base=f.name.replace(/\.[^.]+$/,'');const m=base.match(/^(.*?)[_ ]+([\d.]+)\s*[x×X]\s*([\d.]+)\s*(mm|cm|m)?$/);
-  let name=base,w=1,h=1;if(m){name=m[1]||base;w=+m[2];h=+m[3];const u=m[4]||(w>20&&h>20?'mm':'m');const k=u==='mm'?.001:u==='cm'?.01:1;w*=k;h*=k}
-  const img=new Image();img.crossOrigin='anonymous';img.onload=()=>{items.push({id:'u_'+f.sha.slice(0,10),name:name.replace(/[_-]+/g,' ').trim()||'내 재질',cat:'내 재질',size:[w||1,h||1],rough:.9,user:true,draw:(g,W,H)=>g.drawImage(img,0,0,W,H)});res()};img.onerror=()=>res();
-  img.src=onPages?'textures/'+encodeURIComponent(f.name):f.download_url})));
- items.sort((a,b)=>a.name.localeCompare(b.name,'ko'));LIB.splice(1,0,...items);items.forEach(libThumb);buildLib();if(model){applyAll();buildGroups();updateSel()}toast(`내 재질 ${items.length}개를 불러왔어요`)}
+ await Promise.all(files.map(f=>new Promise(res=>{const parts=f.path.split('/'),fname=parts[parts.length-1],cat=parts.length>=3?parts[1]:'내 재질',base=fname.replace(/\.[^.]+$/,'');
+  const m=base.match(/^(.*?)[_ ]+([\d.]+)\s*[x×X]\s*([\d.]+)\s*(mm|cm|m)?$/);let name=base,w=1,h=1;
+  if(m){name=m[1]||base;w=+m[2];h=+m[3];const u=m[4]||(w>20&&h>20?'mm':'m');const k=u==='mm'?.001:u==='cm'?.01:1;w*=k;h*=k}
+  const img=new Image();img.crossOrigin='anonymous';img.onload=()=>{items.push({id:'u_'+f.sha.slice(0,10),name:name.replace(/[_-]+/g,' ').trim()||cat,cat,size:[w||1,h||1],rough:.9,user:true,draw:(g,W,H)=>g.drawImage(img,0,0,W,H)});res()};img.onerror=()=>res();
+  img.src=onPages?f.path.split('/').map(encodeURIComponent).join('/'):`https://raw.githubusercontent.com/${REPO}/main/${f.path.split('/').map(encodeURIComponent).join('/')}`})));
+ items.sort((a,b)=>a.cat.localeCompare(b.cat,'ko')||a.name.localeCompare(b.name,'ko'));
+ for(const c of [...new Set(items.map(i=>i.cat))])if(!CATS.includes(c))CATS.splice(CATS.indexOf('내 재질')+1,0,c);
+ if(!items.some(i=>i.cat==='내 재질'))CATS.splice(CATS.indexOf('내 재질'),1);
+ LIB.splice(1,0,...items);items.forEach(libThumb);buildLib();if(model){applyAll();buildGroups();updateSel()}toast(`내 재질 ${items.length}개를 불러왔어요`)}
 function buildLib(){$('#cats').innerHTML=CATS.map(k=>`<button class="btn sm" data-c="${k}" aria-pressed="${k===libCat}">${k}</button>`).join('');
  $$('#cats .btn').forEach(b=>b.onclick=()=>{libCat=b.dataset.c;buildLib()});
  $('#lib').innerHTML=LIB.filter(it=>libCat==='전체'||it.cat===libCat).map(it=>`<button class="tile" data-id="${it.id}" title="${esc(it.name)}"><span class="im" style="${it.special?'background:conic-gradient(#c8553d 0 25%,#2f6690 0 50%,#f2c14e 0 75%,#4f7c5d 0)':it.thumb?`background-image:url(${it.thumb})`:''}"></span><span>${esc(it.name)}</span></button>`).join('')||'<p class="hint" style="grid-column:1/-1">아직 없어요. GitHub 저장소의 textures 폴더에 이미지를 올리면 여기에 생겨요.</p>';
