@@ -533,15 +533,18 @@ function buildGroups(){const el=$('#groups');el.innerHTML=[...groups.values()].m
 let libCat='전체';
 /* 내 재질: GitHub 저장소의 textures 폴더에 올린 이미지를 견본으로 추가 */
 const REPO='heesoo-jeong/collage-studio';
+const CATMAP={CONCRETE:'콘크리트·미장',WOOD:'목재',STONE:'돌',METAL:'금속',TILE:'타일',GLASS:'유리',FABRIC:'패브릭',PAPER:'종이',GRAIN_PAPER:'종이',GROUND:'조경·바닥',VEGETATION:'식물',ODD_MATERIAL:'특이 재질',BRICK:'벽돌'};
+const CATSIZE={'콘크리트·미장':2,'목재':1.2,'돌':1.2,'금속':1,'타일':.6,'유리':1,'패브릭':.6,'종이':.8,'조경·바닥':2,'식물':2,'특이 재질':1,'벽돌':1.2};
+const catName=f=>{const k=f.replace(/^\d+[_ -]*/,'');return CATMAP[k.toUpperCase()]||k.replace(/_/g,' ')};
 async function loadUserTextures(){let tree;try{const r=await fetch(`https://api.github.com/repos/${REPO}/git/trees/main?recursive=1`);if(!r.ok)return;tree=(await r.json()).tree}catch(e){return}
  const files=(tree||[]).filter(f=>f.type==='blob'&&f.path.startsWith('textures/')&&/\.(jpe?g|png|webp)$/i.test(f.path));if(!files.length)return;
  const onPages=location.hostname.endsWith('github.io');const items=[];
- await Promise.all(files.map(f=>new Promise(res=>{const parts=f.path.split('/'),fname=parts[parts.length-1],cat=parts.length>=3?parts[1]:'내 재질',base=fname.replace(/\.[^.]+$/,'');
-  const m=base.match(/^(.*?)[_ ]+([\d.]+)\s*[x×X]\s*([\d.]+)\s*(mm|cm|m)?$/);let name=base,w=1,h=1;
+ await Promise.all(files.map(f=>new Promise(res=>{const parts=f.path.split('/'),fname=parts[parts.length-1],cat=parts.length>=3?catName(parts[1]):'내 재질',base=fname.replace(/\.[^.]+$/,'');
+  const m=base.match(/^(.*?)[_ ]+([\d.]+)\s*[x×X]\s*([\d.]+)\s*(mm|cm|m)?$/);let name=base,w=0,h=0;
   if(m){name=m[1]||base;w=+m[2];h=+m[3];const u=m[4]||(w>20&&h>20?'mm':'m');const k=u==='mm'?.001:u==='cm'?.01:1;w*=k;h*=k}
-  const img=new Image();img.crossOrigin='anonymous';img.onload=()=>{items.push({id:'u_'+f.sha.slice(0,10),name:name.replace(/[_-]+/g,' ').trim()||cat,cat,size:[w||1,h||1],rough:.9,user:true,draw:(g,W,H)=>g.drawImage(img,0,0,W,H)});res()};img.onerror=()=>res();
+  const img=new Image();img.crossOrigin='anonymous';img.onload=()=>{if(!w||!h){const d=CATSIZE[cat]||1;w=d;h=d*img.naturalHeight/img.naturalWidth}const nice=/^[0-9a-f]{16,}|^다운로드|^\d+$/i.test(name)?'':name.replace(/[_-]+/g,' ').replace(/\(\d+\)/,'').trim();items.push({id:'u_'+f.sha.slice(0,10),name:nice,cat,size:[w||1,h||1],rough:.9,user:true,draw:(g,W,H)=>g.drawImage(img,0,0,W,H)});res()};img.onerror=()=>res();
   img.src=onPages?f.path.split('/').map(encodeURIComponent).join('/'):`https://raw.githubusercontent.com/${REPO}/main/${f.path.split('/').map(encodeURIComponent).join('/')}`})));
- items.sort((a,b)=>a.cat.localeCompare(b.cat,'ko')||a.name.localeCompare(b.name,'ko'));
+ items.sort((a,b)=>a.cat.localeCompare(b.cat,'ko')||a.name.localeCompare(b.name,'ko'));{const cnt={};items.forEach(i=>{cnt[i.cat]=(cnt[i.cat]||0)+1;if(!i.name)i.name=`${i.cat} ${cnt[i.cat]}`})}
  for(const c of [...new Set(items.map(i=>i.cat))])if(!CATS.includes(c))CATS.splice(CATS.indexOf('내 재질')+1,0,c);
  if(!items.some(i=>i.cat==='내 재질'))CATS.splice(CATS.indexOf('내 재질'),1);
  LIB.splice(1,0,...items);items.forEach(libThumb);buildLib();if(model){applyAll();buildGroups();updateSel()}toast(`내 재질 ${items.length}개를 불러왔어요`)}
