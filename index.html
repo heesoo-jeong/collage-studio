@@ -103,7 +103,8 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
  <label class="btn" for="file">모델 열기</label>
  <input type="file" id="file" accept=".glb,.gltf,.obj" hidden>
  <select id="unit" class="btn sm" aria-label="모델 단위" hidden><option value="auto">단위 자동</option><option value="m">m</option><option value="cm">cm</option><option value="mm">mm</option></select>
- <select id="tLines" class="btn sm" aria-label="선"><option value="white">흰 선</option><option value="black">검은 선</option><option value="none">선 없음</option></select><label class="chk" style="margin:0 8px 0 4px"><input type="checkbox" id="tShadow"> 그림자</label>
+ <select id="tLines" class="btn sm" aria-label="선"><option value="white">흰 선</option><option value="black">검은 선</option><option value="none">선 없음</option></select><label class="chk" style="margin:0 4px"><input type="checkbox" id="tShadow"> 그림자</label>
+ <span id="shctl" hidden style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute)">해 방향<input type="range" id="tSunAz" min="0" max="360" step="1" style="width:90px">진하기<input type="range" id="tShK" min=".05" max=".8" step=".01" style="width:70px"></span>
  <button class="btn pri" id="png2">PNG 저장</button>
  <button class="btn sm" id="zup" hidden title="Rhino에서 Z축이 위로 나온 OBJ일 때">Z-up 돌리기</button>
 </header>
@@ -242,7 +243,7 @@ const S={tab:'mat',sel:null,
  light:{az:110,alt:40,sun:2.8,suncol:'#fff1de',soft:3,shadow:.9,amb:.6,shcol:'#dfe6f0',ao:false,aoI:.8,exp:1},
  look:{mode:'collage',lineW:0,lineA:.8,lineC:'#2a2b2e',bg:'grad',c1:'#dce3ea',c2:'#f5f3ee',grain:.35,vig:.22,sat:.95,warm:.1,con:1,bri:0,gloss:.35},
  shot:{aspect:'화면',fov:45,vcorr:false},shots:[],
- ppl:{style:'water',fig:null,seed:1},exp:{size:2400},ui:{lines:'white',shadow:false}};
+ ppl:{style:'water',fig:null,seed:1},exp:{size:2400},ui:{lines:'white',shadow:false,sunAz:null,shK:.3}};
 let modelName='', unitMode='auto', zup=false, dirty=true;
 const mark=()=>{dirty=true};
 
@@ -500,10 +501,10 @@ function setModel(obj,name){
  const gk='__ground';groups.set(gk,{key:gk,label:'대지 (바닥면)',items:[{mesh:ground,i:null,orig:ground.userData.orig,g:null}],color:'#d9d6cf',a:defA()});
  groups.get(gk).items[0].g=groups.get(gk);items.push(groups.get(gk).items[0]);
  buildIdMats();S.sel=null;loadSaved();applyAll();buildGroups();updateSel();applyLight();applyLook();applyShot();renderShots();
- {const ca=Math.atan2(camera.position.x-controls.target.x,camera.position.z-controls.target.z)*180/Math.PI;S.light.az=Math.round(((ca+70)%360+360)%360);applyLight()}
+ {const ca=Math.atan2(camera.position.x-controls.target.x,camera.position.z-controls.target.z)*180/Math.PI;S.light.az=S.ui.sunAz??Math.round(((ca+70)%360+360)%360);$('#tSunAz').value=S.light.az;$('#tShadow').checked=S.ui.shadow;$('#shctl').hidden=!S.ui.shadow;$('#tShK').value=S.ui.shK;lastCut=null;applyLight()}
  restorePeople();mark();
 }
-function fitModel(){model.rotation.set(zup?-Math.PI/2:0,0,0);model.scale.setScalar(1);model.position.set(0,0,0);model.updateMatrixWorld(true);
+function fitModel(){lastCut=null;if(items)items.forEach(i=>{if(i.mesh)delete i.mesh.userData.minY});model.rotation.set(zup?-Math.PI/2:0,0,0);model.scale.setScalar(1);model.position.set(0,0,0);model.updateMatrixWorld(true);
  let b=new THREE.Box3().setFromObject(model);const s=unitScale(b.getSize(new THREE.Vector3()));model.scale.setScalar(s);model.updateMatrixWorld(true);
  b=new THREE.Box3().setFromObject(model);const c=b.getCenter(new THREE.Vector3());const keepY=b.min.y<-.05&&b.max.y>.05;model.position.set(-c.x,keepY?0:-b.min.y,-c.z);model.updateMatrixWorld(true);
  b=new THREE.Box3().setFromObject(model);const sz=b.getSize(new THREE.Vector3());radius=Math.max(1,sz.length()/2);hgt=Math.max(1,b.max.y);baseY=b.min.y;center.set(0,(b.min.y+b.max.y)/2,0);
@@ -514,7 +515,7 @@ function fitModel(){model.rotation.set(zup?-Math.PI/2:0,0,0);model.scale.setScal
  const sc=sun.shadow.camera;sc.left=-radius*1.15;sc.right=radius*1.15;sc.top=radius*1.15;sc.bottom=-radius*1.15;sc.near=.1;sc.far=radius*7;sc.updateProjectionMatrix()}
 function applyItem(it){const a=(it.mesh.userData.ov&&it.mesh.userData.ov[it.i??0])||it.g.a;const m=makeMat(a,it.orig);
  if(it.i===null)it.mesh.material=m;else{const arr=it.mesh.material.slice();arr[it.i]=m;it.mesh.material=arr}
- it.mesh.castShadow=it.mesh!==ground&&!(m.transparent&&m.opacity<.4)}
+ it.mesh.castShadow=it.mesh!==ground&&!(m.transparent&&m.opacity<.4)&&(it.mesh.userData.minY===undefined||lastCut===null||it.mesh.userData.minY<lastCut)}
 function applyAll(){items.forEach(applyItem);applyGloss();mark()}
 function curA(){if(!S.sel)return null;if(S.sel.type==='obj'){const ud=S.sel.it.mesh.userData;return (ud.ov&&ud.ov[S.sel.it.i??0])||null}return groups.get(S.sel.key).a}
 function setA(patch){if(!S.sel)return toast('먼저 재질 묶음이나 객체를 골라 주세요');
@@ -532,7 +533,7 @@ let libCat='전체';
 /* 내 재질: GitHub 저장소의 textures 폴더에 올린 이미지를 견본으로 추가 */
 const REPO='heesoo-jeong/collage-studio';
 const CATMAP={CONCRETE:'콘크리트·미장',WOOD:'목재',STONE:'돌',METAL:'금속',TILE:'타일',GLASS:'유리',FABRIC:'패브릭',PAPER:'종이',GRAIN_PAPER:'종이',GROUND:'조경·바닥',VEGETATION:'식물',ODD_MATERIAL:'특이 재질',BRICK:'벽돌'};
-const CATSIZE={'콘크리트·미장':2,'목재':1.2,'돌':1.2,'금속':1,'타일':.6,'유리':1,'패브릭':.6,'종이':.8,'조경·바닥':2,'식물':2,'특이 재질':1,'벽돌':1.2};
+const CATSIZE={'콘크리트·미장':1,'목재':.6,'돌':.6,'금속':.5,'타일':.3,'유리':.5,'패브릭':.3,'종이':.4,'조경·바닥':1,'식물':1,'특이 재질':.5,'벽돌':.6};
 const catName=f=>{const k=f.replace(/^\d+[_ -]*/,'');return CATMAP[k.toUpperCase()]||k.replace(/_/g,' ')};
 async function loadUserTextures(){let tree;try{const r=await fetch(`https://api.github.com/repos/${REPO}/git/trees/main?recursive=1`);if(!r.ok)return;tree=(await r.json()).tree}catch(e){return}
  const files=(tree||[]).filter(f=>f.type==='blob'&&f.path.startsWith('textures/')&&/\.(jpe?g|png|webp)$/i.test(f.path));if(!files.length)return;
@@ -569,9 +570,9 @@ function applyLight(){const L=S.light,az=L.az*Math.PI/180,al=L.alt*Math.PI/180,d
  sun.target.position.copy(center);sun.position.copy(sun.target.position).addScaledVector(d,radius*3.2);sun.intensity=L.sun;sun.color.set(L.suncol);
  sun.shadow.radius=L.soft;sun.shadow.intensity=L.shadow;hemi.intensity=L.amb;hemi.color.set(L.shcol);scene.environmentIntensity=.12+L.amb*.12;
  const col=S.look.mode==='collage';gtao.enabled=L.ao&&!col;gtao.blendIntensity=L.aoI;renderer.toneMappingExposure=L.exp;
- if(col){sun.shadow.radius=1.2;G.uSoftS.value=.04+L.soft*.018}if(!S.ui.shadow)sun.shadow.intensity=0;
+ if(col){sun.shadow.radius=1.2;G.uSoftS.value=.04+L.soft*.018}if(!S.ui.shadow)sun.shadow.intensity=0;else sun.shadow.intensity=1;
  const sc=new THREE.Color(L.suncol),k=Math.min(1.25,Math.max(.7,.68+L.sun*.12));G.uLit.value.setRGB(1,1,1).lerp(sc,.35).multiplyScalar(k);
- G.uShade.value.set(L.shcol).multiplyScalar(.7).lerp(new THREE.Color(1,1,1),1-L.shadow*.85);G.uShade.value.multiplyScalar(.85+L.amb*.1);G.uExp.value=L.exp;mark()}
+ G.uShade.value.set('#5f6878').lerp(new THREE.Color(1,1,1),1-S.ui.shK);G.uExp.value=L.exp;updateCasters();mark()}
 const bgTex=(()=>{const c=cvs(4,256);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t})();
 function drawBg(ctx,W,H){const K=S.look,gr=ctx.createLinearGradient(0,0,0,H);gr.addColorStop(0,K.c1);gr.addColorStop(1,K.bg==='flat'?K.c1:K.c2);ctx.fillStyle=gr;ctx.fillRect(0,0,W,H)}
 function applyLook(){applyLightOnly();const K=S.look;if(K.bg==='none')scene.background=null;else{drawBg(bgTex.image.getContext('2d'),4,256);bgTex.needsUpdate=true;scene.background=bgTex}
@@ -623,7 +624,7 @@ function shotThumb(){const c=cvs(240,Math.round(240*vh/vw));c.getContext('2d').d
 $('#saveshot').onclick=()=>{S.shots.push({n:'샷 '+(S.shots.length+1),p:camera.position.toArray(),t:controls.target.toArray(),fov:S.shot.fov,vc:S.shot.vcorr,asp:S.shot.aspect,img:shotThumb()});renderShots();save();toast('샷을 저장했어요')};
 function renderShots(){const el=$('#shots');el.innerHTML=S.shots.length?S.shots.map((s,i)=>`<div class="shot" data-i="${i}" role="button" tabindex="0"><img src="${esc(s.img)}" alt=""><span>${esc(s.n)} · ${esc(s.asp)}</span><button class="x" data-i="${i}" aria-label="샷 지우기">×</button></div>`).join(''):'<p class="hint">저장한 샷이 아직 없어요.</p>';
  el.querySelectorAll('.shot').forEach(d=>d.onclick=e=>{if(e.target.classList.contains('x')){S.shots.splice(+e.target.dataset.i,1);renderShots();save();return}goShot(S.shots[+d.dataset.i])})}
-function goShot(s){camera.position.fromArray(s.p);controls.target.fromArray(s.t);S.shot.fov=s.fov;S.shot.vcorr=s.vc;S.shot.aspect=s.asp;syncAll();applyShot();layout();controls.update();mark()}
+function goShot(s){setTimeout(updateCasters,50);camera.position.fromArray(s.p);controls.target.fromArray(s.t);S.shot.fov=s.fov;S.shot.vcorr=s.vc;S.shot.aspect=s.asp;syncAll();applyShot();layout();controls.update();mark()}
 const keys=new Set();cv.addEventListener('keydown',e=>{if('wasdqe'.includes(e.key.toLowerCase())){keys.add(e.key.toLowerCase());e.preventDefault()}if((e.key==='Delete'||e.key==='Backspace')&&selPerson){removePerson(selPerson);e.preventDefault()}});
 cv.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));cv.addEventListener('blur',()=>keys.clear());
 function moveKeys(dt){if(!keys.size)return;const f=new THREE.Vector3();camera.getWorldDirection(f);f.y=0;f.normalize();const r=new THREE.Vector3(-f.z,0,f.x),m=new THREE.Vector3(),sp=Math.max(1.2,radius*.25)*dt;
@@ -806,9 +807,21 @@ async function saveFile(name,blob,preview){if(!dl&&window.claude&&window.claude.
 $('#dclose').onclick=()=>$('#dlg').close();
 $('#png2').onclick=()=>$('#png').click();
 function lineStyle(){const m=S.ui.lines;Object.assign(S.look,{mode:'collage',grain:0,vig:0,lineW:m==='none'?0:1,lineC:m==='white'?'#ffffff':'#1e1f22',lineA:m==='white'?.95:.75})}
-$('#tLines').value=S.ui.lines;$('#tShadow').checked=S.ui.shadow;
+$('#tLines').value=S.ui.lines;$('#tShadow').checked=S.ui.shadow;$('#shctl').hidden=!S.ui.shadow;$('#tShK').value=S.ui.shK;
 $('#tLines').onchange=e=>{S.ui.lines=e.target.value;lineStyle();applyLook();save()};lineStyle();
-$('#tShadow').onchange=e=>{S.ui.shadow=e.target.checked;applyLight();save()};
+$('#tShadow').onchange=e=>{S.ui.shadow=e.target.checked;$('#shctl').hidden=!S.ui.shadow;applyLight();save()};
+$('#tSunAz').oninput=e=>{S.light.az=+e.target.value;S.ui.sunAz=S.light.az;applyLight();save()};
+$('#tShK').oninput=e=>{S.ui.shK=+e.target.value;applyLight();save()};
+/* 실내 그림자: 카메라가 실내에 있으면 지금 층의 천장·윗층·지붕은 그림자를 만들지 않음 */
+const dnRay=new THREE.Raycaster();let lastCut=null;
+function updateCasters(){if(!model||!items.length)return;let cut=Infinity;
+ if(S.ui.shadow){dnRay.set(camera.position,new THREE.Vector3(0,-1,0));const dn=dnRay.intersectObjects([model,ground],true)[0];dnRay.set(camera.position,new THREE.Vector3(0,1,0));const up=dnRay.intersectObjects([model],true)[0];
+  if(dn&&up&&up.distance<8){cut=dn.point.y+2.2}}
+ if(cut===lastCut)return;lastCut=cut;const seen=new Set();
+ for(const it of items){const m=it.mesh;if(seen.has(m)||m===ground)continue;seen.add(m);if(m.userData.minY===undefined){m.userData.minY=new THREE.Box3().setFromObject(m).min.y}
+  const mat=Array.isArray(m.material)?m.material[0]:m.material;m.castShadow=m.userData.minY<cut&&!(mat&&mat.transparent&&mat.opacity<.4)}
+ const L=S.light;const want=cut<Infinity?55:40;if(L.alt!==want){L.alt=want;applyLight()}mark()}
+controls.addEventListener('end',()=>updateCasters());cv.addEventListener('keyup',()=>setTimeout(updateCasters,50));
 const toBlob=c=>new Promise(r=>c.toBlob(r,'image/png'));
 $('#png').onclick=async()=>{if(!model)return;const[w,h]=dims();toast('이미지 만드는 중…');await nextFrame();const c=atSize(w,h,()=>{composer.render();return grab()});saveFile(`${base()}_${w}x${h}.png`,await toBlob(c),true)};
 function ratio(num,den,mask){const w=num.width,h=num.height,a=num.getContext('2d').getImageData(0,0,w,h).data,b=den.getContext('2d').getImageData(0,0,w,h).data,m=mask?mask.getContext('2d').getImageData(0,0,w,h).data:null,o=new ImageData(w,h),p=o.data;
