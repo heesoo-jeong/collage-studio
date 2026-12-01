@@ -105,7 +105,7 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
  <label class="btn" for="file">모델 열기</label>
  <input type="file" id="file" accept=".glb,.gltf,.obj" hidden>
  <select id="unit" class="btn sm" aria-label="모델 단위" hidden><option value="auto">단위 자동</option><option value="m">m</option><option value="cm">cm</option><option value="mm">mm</option></select>
- <select id="tLines" class="btn sm" aria-label="선"><option value="white">흰 선</option><option value="black">검은 선</option><option value="none">선 없음</option></select><label class="chk" style="margin:0 4px"><input type="checkbox" id="tShadow"> 그림자</label>
+ <select id="tLines" class="btn sm" aria-label="선"><option value="white">흰 선</option><option value="black">검은 선</option><option value="silB">실루엣만 (검정)</option><option value="silW">실루엣만 (흰색)</option><option value="none">선 없음</option></select><label class="chk" style="margin:0 4px"><input type="checkbox" id="tShadow"> 그림자</label>
  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute);margin-right:6px">렌즈<input type="range" id="tLens" min="10" max="85" step="1" style="width:90px"><output id="tLensO" style="min-width:38px">24mm</output></label>
  <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute)">재질 크기<input type="range" id="tTexK" min="-1" max="3" step=".05" style="width:80px"><output id="tTexKo" style="min-width:30px">1×</output></span>
  <span id="shctl" hidden style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute)">해 방향<input type="range" id="tSunAz" min="0" max="360" step="1" style="width:90px">진하기<input type="range" id="tShK" min=".05" max=".8" step=".01" style="width:70px">그레인<input type="range" id="tShG" min="0" max="1" step=".01" style="width:70px"></span>
@@ -304,14 +304,14 @@ const style=new ShaderPass({uniforms:{tDiffuse:{value:null},tPaper:{value:paperT
 style.uniforms.tPaper.value=paperTex;
 const eN=new THREE.WebGLRenderTarget(2,2,{type:THREE.HalfFloatType});eN.depthTexture=new THREE.DepthTexture(2,2);const eI=new THREE.WebGLRenderTarget(2,2);
 const normalMat=new THREE.MeshNormalMaterial({side:THREE.DoubleSide});let idMats=new Map();
-const edge=new ShaderPass({uniforms:{tDiffuse:{value:null},tN:{value:null},tD:{value:null},tI:{value:null},uRes:{value:new THREE.Vector2(1,1)},uW:{value:1},uA:{value:.8},uCol:{value:new THREE.Color('#2a2b2e')},cn:{value:.1},cf:{value:100},uOrtho:{value:0}},
+const edge=new ShaderPass({uniforms:{tDiffuse:{value:null},tN:{value:null},tD:{value:null},tI:{value:null},uRes:{value:new THREE.Vector2(1,1)},uW:{value:1},uA:{value:.8},uCol:{value:new THREE.Color('#2a2b2e')},cn:{value:.1},cf:{value:100},uOrtho:{value:0},uSil:{value:0}},
  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
- fragmentShader:`uniform sampler2D tDiffuse,tN,tD,tI;uniform vec2 uRes;uniform float uW,uA,cn,cf,uOrtho;uniform vec3 uCol;varying vec2 vUv;
+ fragmentShader:`uniform sampler2D tDiffuse,tN,tD,tI;uniform vec2 uRes;uniform float uW,uA,cn,cf,uOrtho,uSil;uniform vec3 uCol;varying vec2 vUv;
  float lz(vec2 u){float d=texture2D(tD,u).r;return uOrtho>.5?cn+d*(cf-cn)+1000.:cn*cf/(cf-d*(cf-cn));}
- float ed(vec2 b,vec2 o,vec3 n0,float d0,vec3 i0){vec2 u=b+o;vec3 n=texture2D(tN,u).rgb*2.-1.;float d=lz(u);vec3 i=texture2D(tI,u).rgb;
+ float ed(vec2 b,vec2 o,vec3 n0,float d0,vec3 i0){vec2 u=b+o;vec3 n=texture2D(tN,u).rgb*2.-1.;float d=lz(u);vec3 i=texture2D(tI,u).rgb;if(uSil>.5)return step(.5,abs(texture2D(tI,u).a-texture2D(tI,b).a));
   bool p0=i0.r>.99&&i0.g<.01&&i0.b>.99,p1=i.r>.99&&i.g<.01&&i.b>.99;if(p0&&p1)return 0.;if(p0!=p1)return 1.;
   float e=step(.04,1.-dot(n0,n));e=max(e,step(.02,abs(d-d0)/min(d,d0)));e=max(e,step(.002,length(i-i0)));return e;}
- float es(vec2 b,vec2 px){vec3 n0=texture2D(tN,b).rgb*2.-1.;float d0=lz(b);vec3 i0=texture2D(tI,b).rgb;vec2 h=px*.5;return max(max(ed(b,vec2(h.x,0.),n0,d0,i0),ed(b,vec2(-h.x,0.),n0,d0,i0)),max(ed(b,vec2(0.,h.y),n0,d0,i0),ed(b,vec2(0.,-h.y),n0,d0,i0)));}
+ float es(vec2 b,vec2 px){vec3 n0=texture2D(tN,b).rgb*2.-1.;float d0=lz(b);vec3 i0=texture2D(tI,b).rgb;vec2 h=px*(uSil>.5?1.1:.5);return max(max(ed(b,vec2(h.x,0.),n0,d0,i0),ed(b,vec2(-h.x,0.),n0,d0,i0)),max(ed(b,vec2(0.,h.y),n0,d0,i0),ed(b,vec2(0.,-h.y),n0,d0,i0)));}
  void main(){vec4 c=texture2D(tDiffuse,vUv);vec2 px=1./uRes,q=px*.25;
   float e=(es(vUv+vec2(-q.x,-q.y),px)+es(vUv+vec2(q.x,-q.y),px)+es(vUv+vec2(-q.x,q.y),px)+es(vUv+vec2(q.x,q.y),px))*.25;
   vec3 lc=uCol;if(uCol.r>.9&&dot(c.rgb,vec3(.299,.587,.114))>.78)lc=c.rgb*.72;c.rgb=mix(c.rgb,lc,e*uA);gl_FragColor=c;}`});
@@ -321,7 +321,7 @@ edge.setSize=(w,h)=>{eN.setSize(w*2,h*2);eI.setSize(w*2,h*2);edge.uniforms.uRes.
  scene.background=null;pplGroup.visible=false;rd.shadowMap.autoUpdate=false;rd.setClearColor(0,0);
  scene.overrideMaterial=normalMat;rd.setRenderTarget(eN);rd.clear();rd.render(scene,cam());scene.overrideMaterial=null;
  const keep=[];for(const [mesh,m] of idMats){keep.push([mesh,mesh.material]);mesh.material=m}
- rd.setRenderTarget(eI);rd.clear();rd.render(scene,cam());for(let k=keep.length-1;k>=0;k--)keep[k][0].material=keep[k][1];
+ const gv=ground&&ground.visible;if(ground&&edge.uniforms.uSil.value>.5)ground.visible=false;rd.setRenderTarget(eI);rd.clear();rd.render(scene,cam());if(ground)ground.visible=gv;for(let k=keep.length-1;k>=0;k--)keep[k][0].material=keep[k][1];
  rd.setRenderTarget(null);scene.background=bg;pplGroup.visible=pv;rd.shadowMap.autoUpdate=au;rd.setClearColor(cc,ca);edge.uniforms.cn.value=cam().near;edge.uniforms.cf.value=cam().far;edge.uniforms.uOrtho.value=ortho?1:0;er(rd,wb,rb,dt,mk)}}
 function buildIdMats(){idMats.forEach(m=>m.dispose());idMats=new Map();let i=0;const seen=new Set();for(const it of items){if(seen.has(it.mesh))continue;seen.add(it.mesh);i++;const c=new THREE.Color((i*97%256)/255,(i*57%256)/255,(i*31%256)/255);idMats.set(it.mesh,new THREE.ShaderMaterial({uniforms:{uC:{value:c}},side:THREE.DoubleSide,clipping:true,vertexShader:ID_VS,fragmentShader:ID_FS}))}}
 const ID_VS='#include <common>\n#include <clipping_planes_pars_vertex>\nvoid main(){\n#include <begin_vertex>\n#include <project_vertex>\n#include <clipping_planes_vertex>\n}',ID_FS='uniform vec3 uC;\n#include <clipping_planes_pars_fragment>\nvoid main(){\n#include <clipping_planes_fragment>\ngl_FragColor=vec4(gl_FrontFacing?uC:vec3(1.,0.,1.),1.);}';
@@ -936,7 +936,7 @@ async function saveFile(name,blob,preview){if(!dl&&window.claude&&window.claude.
  else{const a=document.createElement('a');a.href=u;a.download=name;a.click();$('#dtitle').textContent=name;$('#dmsg').textContent='이 화면에서는 파일 저장이 막혀 있을 수 있어요. 받아지지 않았다면 Claude 앱이나 브라우저에서 이 페이지를 직접 열어 주세요.';$('#dimg').hidden=true;$('#dlg').showModal()}}
 $('#dclose').onclick=()=>$('#dlg').close();
 $('#png2').onclick=()=>$('#png').click();
-function lineStyle(){const m=S.ui.lines;Object.assign(S.look,{mode:'collage',grain:0,vig:0,lineW:m==='none'?0:1,lineC:m==='white'?'#ffffff':'#1e1f22',lineA:m==='white'?.95:.75})}
+function lineStyle(){const m=S.ui.lines,sil=m==='silB'||m==='silW',wh=m==='white'||m==='silW';Object.assign(S.look,{mode:'collage',grain:0,vig:0,lineW:m==='none'?0:1,lineC:wh?'#ffffff':'#1e1f22',lineA:wh?.95:sil?.92:.75});edge.uniforms.uSil.value=sil?1:0}
 $('#tLines').value=S.ui.lines;$('#tShadow').checked=S.ui.shadow;$('#shctl').hidden=!S.ui.shadow;$('#tShK').value=S.ui.shK;
 $('#tLines').onchange=e=>{S.ui.lines=e.target.value;lineStyle();applyLook();save()};lineStyle();
 $('#tShadow').onchange=e=>{S.ui.shadow=e.target.checked;$('#shctl').hidden=!S.ui.shadow;applyLight();save()};
