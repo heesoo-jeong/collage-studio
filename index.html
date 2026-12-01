@@ -125,10 +125,11 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
   <div id="cutCtl" hidden>
    <div class="seg" id="cutAx"><button class="btn sm" data-v="z">앞뒤로 자르기</button><button class="btn sm" data-v="x">좌우로 자르기</button><button class="btn sm" data-v="y">높이로 자르기 (평면)</button></div>
    <div class="ctl"><label for="cutT">자르는 위치</label><input type="range" id="cutT" min="0" max="1" step=".002"><output id="cutTo"></output></div>
-   <div class="seg"><button class="btn sm" id="cutFlip">반대쪽 보기</button><button class="btn sm" id="cutPlan">위에서 내려다보기</button><label class="chk" style="margin:0 0 0 4px"><input type="color" id="cutCol" style="width:36px;height:28px"> 잘린 면 색</label></div>
+   <div class="seg"><button class="btn sm" id="cutFlip">반대쪽 보기</button><button class="btn sm" id="cutPlan">위에서 내려다보기</button></div>
+   <div class="seg" style="margin-top:6px;align-items:center"><span class="hint" style="margin:0 4px 0 0">잘린 면</span><button class="btn sm" data-pc="#1e1f22" id="pcB">검정</button><button class="btn sm" data-pc="#ffffff" id="pcW">흰색</button><input type="color" id="cutCol" style="width:36px;height:30px" aria-label="잘린 면 색 직접 고르기"></div>
   </div>
   <h2>모델 안의 재질 묶음</h2>
-  <p class="hint">"자동으로 재질 넣기"를 누르면 레이어(재질) 이름과 원래 색을 보고 견본에서 알아서 골라 넣어요. 직접 바꾸려면 줄을 누르거나 화면에서 객체를 클릭하세요. Shift+클릭은 그 객체 하나만.</p>
+  <p class="hint">"자동으로 재질 넣기"를 누르면 레이어(재질) 이름과 원래 색을 보고 견본에서 알아서 골라 넣어요. 화면에서 클릭하면 그 객체 하나에만 재질이 들어가요. 같은 재질끼리 한 번에 바꾸려면 Shift+클릭하거나 아래 줄을 누르세요.</p>
   <div class="rows" id="groups"></div>
   <div class="seg" style="margin-top:8px"><button class="btn pri sm" id="auto">자동으로 재질 넣기</button><button class="btn sm" id="allwhite">전체 흰 모형</button><button class="btn sm" id="allorig">전부 원래 색</button></div>
   <div class="box" id="selbox"><span id="seltxt">아직 고른 묶음이 없어요.</span></div>
@@ -220,7 +221,7 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
 <main class="stage" id="stage">
  <canvas id="cv" tabindex="0" aria-label="3D 뷰포트"></canvas>
  <div class="over" id="over"><div class="load"><div id="ltxt">고양이 집 모델 불러오는 중…</div><div class="bar"><i id="lbar"></i></div></div></div>
- <div class="help" id="help">드래그 회전 · 우클릭 드래그 이동 · 휠 줌 · 클릭으로 재질 묶음 선택 · Shift+클릭은 객체 하나</div>
+ <div class="help" id="help">드래그 회전 · 우클릭 드래그 이동 · 휠 줌 · 클릭: 객체 하나 선택 · Shift+클릭: 같은 재질 묶음 선택</div>
  <div class="toast" id="toast"></div>
 </main>
 </div>
@@ -299,6 +300,7 @@ const edge=new ShaderPass({uniforms:{tDiffuse:{value:null},tN:{value:null},tD:{v
  fragmentShader:`uniform sampler2D tDiffuse,tN,tD,tI;uniform vec2 uRes;uniform float uW,uA,cn,cf;uniform vec3 uCol;varying vec2 vUv;
  float lz(vec2 u){float d=texture2D(tD,u).r;return cn*cf/(cf-d*(cf-cn));}
  float ed(vec2 o,vec3 n0,float d0,vec3 i0){vec2 u=vUv+o;vec3 n=texture2D(tN,u).rgb*2.-1.;float d=lz(u);vec3 i=texture2D(tI,u).rgb;
+  bool p0=i0.r>.99&&i0.g<.01&&i0.b>.99,p1=i.r>.99&&i.g<.01&&i.b>.99;if(p0&&p1)return 0.;if(p0!=p1)return 1.;
   float e=step(.04,1.-dot(n0,n));e=max(e,step(.02,abs(d-d0)/min(d,d0)));e=max(e,step(.002,length(i-i0)));return e;}
  void main(){vec4 c=texture2D(tDiffuse,vUv);vec2 px=uW/uRes;vec3 n0=texture2D(tN,vUv).rgb*2.-1.;float d0=lz(vUv);vec3 i0=texture2D(tI,vUv).rgb;
   float e=max(ed(vec2(px.x,0.),n0,d0,i0),ed(vec2(0.,px.y),n0,d0,i0));
@@ -311,7 +313,8 @@ edge.setSize=(w,h)=>{eN.setSize(w,h);eI.setSize(w,h);edge.uniforms.uRes.value.se
  const keep=[];for(const [mesh,m] of idMats){keep.push([mesh,mesh.material]);mesh.material=m}
  rd.setRenderTarget(eI);rd.clear();rd.render(scene,rcam);for(let k=keep.length-1;k>=0;k--)keep[k][0].material=keep[k][1];
  rd.setRenderTarget(null);scene.background=bg;pplGroup.visible=pv;rd.shadowMap.autoUpdate=au;rd.setClearColor(cc,ca);edge.uniforms.cn.value=rcam.near;edge.uniforms.cf.value=rcam.far;er(rd,wb,rb,dt,mk)}}
-function buildIdMats(){idMats.forEach(m=>m.dispose());idMats=new Map();let i=0;const seen=new Set();for(const it of items){if(seen.has(it.mesh))continue;seen.add(it.mesh);i++;const c=new THREE.Color((i*97%256)/255,(i*57%256)/255,(i*31%256)/255);idMats.set(it.mesh,new THREE.MeshBasicMaterial({color:c,side:THREE.DoubleSide}))}}
+function buildIdMats(){idMats.forEach(m=>m.dispose());idMats=new Map();let i=0;const seen=new Set();for(const it of items){if(seen.has(it.mesh))continue;seen.add(it.mesh);i++;const c=new THREE.Color((i*97%256)/255,(i*57%256)/255,(i*31%256)/255);idMats.set(it.mesh,new THREE.ShaderMaterial({uniforms:{uC:{value:c}},side:THREE.DoubleSide,clipping:true,vertexShader:ID_VS,fragmentShader:ID_FS}))}}
+const ID_VS='#include <common>\n#include <clipping_planes_pars_vertex>\nvoid main(){\n#include <begin_vertex>\n#include <project_vertex>\n#include <clipping_planes_vertex>\n}',ID_FS='uniform vec3 uC;\n#include <clipping_planes_pars_fragment>\nvoid main(){\n#include <clipping_planes_fragment>\ngl_FragColor=vec4(gl_FrontFacing?uC:vec3(1.,0.,1.),1.);}';
 {const r0=gtao.render.bind(gtao);gtao.render=(...a)=>{const v=pplGroup.visible;pplGroup.visible=false;try{r0(...a)}finally{pplGroup.visible=v}}}
 composer.addPass(renderPass);composer.addPass(gtao);composer.addPass(edge);composer.addPass(outline);composer.addPass(new OutputPass());composer.addPass(style);
 
@@ -733,7 +736,7 @@ const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();
 /* ---------- 단면 ---------- */
 const cutPlane=new THREE.Plane(new THREE.Vector3(0,0,-1),0);var modelBox=new THREE.Box3();
 function applyCut(){const c=S.ui.cut;G.uCut.value=c.on?1:0;G.uPoche.value.set(c.color);$('#cutCtl').hidden=!c.on;$('#cutOn').checked=c.on;$('#cutT').value=c.t;$('#cutCol').value=c.color;
- $$('#cutAx .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===c.axis));
+ $$('#cutAx .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===c.axis));$$('[data-pc]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pc===c.color));
  if(!c.on||!model||modelBox.isEmpty()){renderer.clippingPlanes=[];mark();return}
  const ax=c.axis,lo=modelBox.min[ax],hi=modelBox.max[ax],v=lo+(hi-lo)*c.t,n=new THREE.Vector3();n[ax]=ax==='y'?(c.flip?1:-1):(c.flip?1:-1);
  cutPlane.normal.copy(n);cutPlane.constant=-n[ax]*v;renderer.clippingPlanes=[cutPlane];$('#cutTo').textContent=(v-(ax==='y'?0:modelBox.min[ax])).toFixed(2)+'m';mark()}
@@ -743,6 +746,7 @@ $$('#cutAx .btn').forEach(b=>b.onclick=()=>{const c=S.ui.cut;c.axis=b.dataset.v;
 $('#cutT').oninput=e=>{S.ui.cut.t=+e.target.value;applyCut();save()};
 $('#cutFlip').onclick=()=>{S.ui.cut.flip=!S.ui.cut.flip;applyCut();save()};
 $('#cutCol').oninput=e=>{S.ui.cut.color=e.target.value;applyCut();save()};
+$$('[data-pc]').forEach(b=>b.onclick=()=>{S.ui.cut.color=b.dataset.pc;applyCut();save()});
 $('#cutPlan').onclick=()=>{const c=modelBox.getCenter(new THREE.Vector3()),sz=modelBox.getSize(new THREE.Vector3());if(S.ui.cut.axis!=='y'){S.ui.cut.axis='y';S.ui.cut.t=Math.min(1,Math.max(0,(1.2-modelBox.min.y)/(sz.y)));S.ui.cut.flip=false;applyCut()}
  camera.position.set(c.x+.001,modelBox.max.y+Math.max(sz.x,sz.z)*1.3,c.z+.01);controls.target.set(c.x,modelBox.min.y,c.z);S.shot.vcorr=false;controls.update();save();mark()};
 function setRay(e){const r=cv.getBoundingClientRect();ndc.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);syncCam();ray.setFromCamera(ndc,rcam)}
@@ -756,7 +760,7 @@ cv.addEventListener('pointerup',e=>{if(drag){drag.userData.spec.pos=drag.positio
   const fi=FIGS.findIndex(f=>f.id===S.ppl.fig);addPerson({fig:S.ppl.fig,style:S.ppl.style,seed:S.ppl.seed+fi+pplGroup.children.length*101,pos:h.point.toArray(),scale:1,flip:Math.random()<.5})}
  else if(S.tab==='mat'&&model){setRay(e);const h=ray.intersectObjects([model,ground],true).filter(cutVisible)[0];if(!h){S.sel=null;buildGroups();updateSel();mark();return}
   const mi=Array.isArray(h.object.material)&&h.face?h.face.materialIndex:null;const it=items.find(x=>x.mesh===h.object&&(x.i===null||x.i===mi))||items.find(x=>x.mesh===h.object);if(!it)return;
-  if(e.shiftKey&&it.mesh!==ground){S.sel={type:'obj',it};outline.selectedObjects=[it.mesh];buildGroups();updateSel();mark()}else selectGroup(it.g.key)}});
+  if(!e.shiftKey&&it.mesh!==ground){S.sel={type:'obj',it};outline.selectedObjects=[it.mesh];buildGroups();updateSel();mark()}else selectGroup(it.g.key)}});
 ['dragover','dragenter'].forEach(t=>stage.addEventListener(t,e=>{e.preventDefault();stage.classList.add('drop')}));
 ['dragleave','drop'].forEach(t=>stage.addEventListener(t,e=>{e.preventDefault();stage.classList.remove('drop')}));
 stage.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];f&&openFile(f)});
