@@ -242,6 +242,7 @@ import {GTAOPass} from 'three/addons/postprocessing/GTAOPass.js';
 import {OutlinePass} from 'three/addons/postprocessing/OutlinePass.js';
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 {
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -321,7 +322,7 @@ const ID_VS='#include <common>\n#include <clipping_planes_pars_vertex>\nvoid mai
 {const r0=gtao.render.bind(gtao);gtao.render=(...a)=>{const v=pplGroup.visible;pplGroup.visible=false;try{r0(...a)}finally{pplGroup.visible=v}}}
 const ocam=new THREE.OrthographicCamera(-1,1,1,-1,-1000,1000);var ortho=false;const cam=()=>ortho?ocam:rcam;
 /* 단면 뚜껑: 닫힌 덩어리의 잘린 자리를 자르는 면 위치에 평평한 한 장으로 덮음 (스텐실) */
-const capScene=new THREE.Scene();
+renderer.localClippingEnabled=true;const capScene=new THREE.Scene();const CLIP=[],cutBox=new THREE.Box3();
 const stOps=op=>({colorWrite:false,depthWrite:false,depthTest:false,stencilWrite:true,stencilFunc:THREE.AlwaysStencilFunc,stencilFail:op,stencilZFail:op,stencilZPass:op});
 const stBack=new THREE.MeshBasicMaterial({side:THREE.BackSide,...stOps(THREE.IncrementWrapStencilOp)}),stFront=new THREE.MeshBasicMaterial({side:THREE.FrontSide,...stOps(THREE.DecrementWrapStencilOp)});
 const capMat=new THREE.MeshBasicMaterial({color:'#1e1f22',side:THREE.DoubleSide,stencilWrite:true,stencilRef:0,stencilFunc:THREE.NotEqualStencilFunc,stencilFail:THREE.ReplaceStencilOp,stencilZFail:THREE.ReplaceStencilOp,stencilZPass:THREE.ReplaceStencilOp});
@@ -331,7 +332,7 @@ function isClosed(geo){const pos=geo.attributes.position,idx=geo.index,key=i=>Ma
  let open=0;for(const v of E.values())if(v<2)open++;return open<=Math.max(2,E.size*.03)}
 function normalKinds(geo){const pos=geo.attributes.position,idx=geo.index,n=idx?idx.count:pos.count,get=i=>idx?idx.getX(i):i,A=new THREE.Vector3(),B=new THREE.Vector3(),C=new THREE.Vector3(),set=new Set();
  for(let t=0;t<n&&set.size<=12;t+=3){A.fromBufferAttribute(pos,get(t));B.fromBufferAttribute(pos,get(t+1));C.fromBufferAttribute(pos,get(t+2));B.sub(A);C.sub(A);B.cross(C);if(B.lengthSq()<1e-14)continue;B.normalize();if(B.x<0||(B.x===0&&(B.y<0||(B.y===0&&B.z<0))))B.negate();set.add(Math.round(B.x*8)+','+Math.round(B.y*8)+','+Math.round(B.z*8))}return set.size}
-function classify(m){if(m.userData.closed!==undefined)return;try{m.userData.closed=isClosed(m.geometry)}catch(e){m.userData.closed=false}let k=99;try{k=normalKinds(m.geometry)}catch(e){}m.userData.curvedSheet=!m.userData.closed&&k>8;
+function classify(m){if(m.userData.closed!==undefined)return;if(m.userData.merged){m.userData.closed=false;m.userData.thick=true;m.userData.curvedSheet=false;return}try{m.userData.closed=isClosed(m.geometry)}catch(e){m.userData.closed=false}let k=99;try{k=normalKinds(m.geometry)}catch(e){}m.userData.curvedSheet=!m.userData.closed&&k>8;
  const sz=new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());m.userData.thick=!m.userData.curvedSheet&&Math.min(sz.x,sz.y,sz.z)>.006;if(m.userData.curvedSheet)m.receiveShadow=false}
 function buildCap(){capScene.clear();const seen=new Set();for(const it of items){const m=it.mesh;if(seen.has(m)||m===ground)continue;seen.add(m);classify(m);
   const mt=Array.isArray(m.material)?m.material[0]:m.material;if(mt&&mt.transparent&&mt.opacity<.9)continue;if(!m.userData.closed&&!m.userData.thick)continue;
@@ -520,8 +521,20 @@ function makeMat(a,orig){if(!a||a.mat==='orig'){if(a&&a.tint&&a.tint!=='#ffffff'
 let model=null,groups=new Map(),items=[],ground=null,radius=10,hgt=3,baseY=0,center=new THREE.Vector3();
 const defA=()=>({mat:'orig',tint:'#ffffff',scale:1,rot:0});
 function dispose(o){o.traverse(n=>{if(n.geometry)n.geometry.dispose()})}
-function unitScale(size){if(unitMode==='m')return 1;if(unitMode==='cm')return .01;if(unitMode==='mm')return .001;const d=Math.max(size.x,size.y,size.z);return d>1500?.001:d>250?.01:1}
-function setModel(obj,name){
+function unitScale(size){if(unitMode==='m'||(unitMode==='auto'&&modelIsGltf))return 1;if(unitMode==='cm')return .01;if(unitMode==='mm')return .001;const d=Math.max(size.x,size.y,size.z);return d>1500?.001:d>250?.01:1}
+var modelIsGltf=true,worldDiag=30,floorY=0;
+/* 객체가 아주 많은 모델(도시 맥락 등): 같은 재질이 1500개 넘게 쓰인 묶음은 한 덩어리로 합쳐서 가볍게 */
+function consolidate(obj){obj.updateMatrixWorld(true);const by=new Map();obj.traverse(n=>{if(n.isMesh&&!Array.isArray(n.material)){const k=n.material;if(!by.has(k))by.set(k,[]);by.get(k).push(n)}});
+ for(const [mat,list] of by){if(list.length<1500)continue;const geos=[];for(const m of list){let g=m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone();for(const a of Object.keys(g.attributes))if(a!=='position')g.deleteAttribute(a);g.applyMatrix4(m.matrixWorld);geos.push(g)}
+  const merged=mergeGeometries(geos,false);geos.forEach(g=>g.dispose());if(!merged)continue;const mesh=new THREE.Mesh(merged,mat);mesh.name=(mat.name||'맥락')+' (합침)';mesh.userData.merged=true;obj.add(mesh);list.forEach(m=>{m.parent&&m.parent.remove(m);m.geometry.dispose()})}}
+/* 넓은 대지 모델: 건물이 모여 있는 곳을 찾아 카메라·그림자·단면의 기준으로 */
+function computeFocus(){const V=new THREE.Vector3(),all=new THREE.Box3().setFromObject(model),diag=all.getSize(V).length();const meshes=[];model.traverse(n=>{if(n.isMesh&&!n.userData.merged)meshes.push(n)});
+ if(meshes.length<3||diag<300)return all;const by=new Map();
+ for(const m of meshes){const b=new THREE.Box3().setFromObject(m);m.userData._b=b;m.userData._c=b.getCenter(new THREE.Vector3());const mt=Array.isArray(m.material)?m.material[0]:m.material,k=(mt&&mt.name)||'';if(!by.has(k))by.set(k,[]);by.get(k).push(m)}
+ const cand=[];for(const list of by.values()){const bb=new THREE.Box3();list.forEach(m=>bb.expandByPoint(m.userData._c));if(list.length>=2&&bb.getSize(V).length()<diag*.08)cand.push(...list)}
+ if(cand.length<3)return all;const xs=cand.map(m=>m.userData._c.x).sort((a,b)=>a-b),zs=cand.map(m=>m.userData._c.z).sort((a,b)=>a-b),mx=xs[xs.length>>1],mz=zs[zs.length>>1],Rr=Math.max(60,diag*.03),fb=new THREE.Box3();
+ cand.forEach(m=>{const c=m.userData._c;if(Math.hypot(c.x-mx,c.z-mz)<Rr)fb.union(m.userData._b)});return fb.isEmpty()?all:fb}
+function setModel(obj,name){modelIsGltf=!/\.obj$/i.test(name);try{consolidate(obj)}catch(e){console.warn('consolidate',e)}
  if(model){root.remove(model);dispose(model)}
  for(const p of [...pplGroup.children])removePerson(p,true);
  model=obj;modelName=name;$('#fname').textContent=name;
@@ -539,12 +552,13 @@ function setModel(obj,name){
 }
 function fitModel(){lastCut=null;if(items)items.forEach(i=>{if(i.mesh)delete i.mesh.userData.minY});model.rotation.set(zup?-Math.PI/2:0,0,0);model.scale.setScalar(1);model.position.set(0,0,0);model.updateMatrixWorld(true);
  let b=new THREE.Box3().setFromObject(model);const s=unitScale(b.getSize(new THREE.Vector3()));model.scale.setScalar(s);model.updateMatrixWorld(true);
- b=new THREE.Box3().setFromObject(model);const c=b.getCenter(new THREE.Vector3());const keepY=b.min.y<-.05&&b.max.y>.05;model.position.set(-c.x,keepY?0:-b.min.y,-c.z);model.updateMatrixWorld(true);
- b=new THREE.Box3().setFromObject(model);modelBox.copy(b);const sz=b.getSize(new THREE.Vector3());radius=Math.max(1,sz.length()/2);hgt=Math.max(1,b.max.y);baseY=b.min.y;center.set(0,(b.min.y+b.max.y)/2,0);
+ b=new THREE.Box3().setFromObject(model);const fb0=computeFocus(),c=fb0.getCenter(new THREE.Vector3());const keepY=b.min.y<-.05&&b.max.y>.05;model.position.set(-c.x,keepY?0:-b.min.y,-c.z);model.updateMatrixWorld(true);
+ b=new THREE.Box3().setFromObject(model);worldDiag=b.getSize(new THREE.Vector3()).length();const fb=fb0.clone().translate(model.position);floorY=fb.equals(b)?0:fb.min.y;if(fb.equals(b)===false){fb.min.y=Math.min(fb.min.y,Math.max(b.min.y,fb.min.y-3))}
+ modelBox.copy(fb).expandByVector(new THREE.Vector3(fb.getSize(new THREE.Vector3()).x*.08,0,fb.getSize(new THREE.Vector3()).z*.08));const sz=fb.getSize(new THREE.Vector3());radius=Math.max(1,sz.length()/2);hgt=Math.max(1,fb.max.y);baseY=b.min.y;center.copy(fb.getCenter(new THREE.Vector3()));
  root.add(model);
  if(!ground){const gm=new THREE.MeshStandardMaterial({color:'#d9d6cf',roughness:1});gm.onBeforeCompile=collagePatch;ground=new THREE.Mesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),gm);ground.receiveShadow=true;ground.name='대지';ground.userData.orig=gm;gm.name='대지';scene.add(ground)}
- ground.scale.set(radius*10,1,radius*10);ground.position.y=baseY-.004;
- camera.near=rcam.near=Math.max(.02,radius/2000);camera.far=rcam.far=radius*60;camera.updateProjectionMatrix();
+ {const gs=Math.max(radius*10,worldDiag*1.5);ground.scale.set(gs,1,gs)}ground.position.y=baseY-.004;
+ camera.near=rcam.near=Math.max(.02,radius/2000);camera.far=rcam.far=Math.max(radius*60,worldDiag*2);camera.updateProjectionMatrix();
  const sc=sun.shadow.camera;sc.left=-radius*1.15;sc.right=radius*1.15;sc.top=radius*1.15;sc.bottom=-radius*1.15;sc.near=.1;sc.far=radius*7;sc.updateProjectionMatrix()}
 function applyItem(it){const a=(it.mesh.userData.ov&&it.mesh.userData.ov[it.i??0])||it.g.a;const m=makeMat(a,it.orig);
  if(it.i===null)it.mesh.material=m;else{const arr=it.mesh.material.slice();arr[it.i]=m;it.mesh.material=arr}
@@ -657,7 +671,7 @@ function syncCam(){rcam.position.copy(camera.position);rcam.quaternion.copy(came
  rcam.updateProjectionMatrix();rcam.updateMatrixWorld();
  if(ortho){const h=camera.position.distanceTo(controls.target)*2*Math.tan(camera.fov*Math.PI/360),w=h*camera.aspect;ocam.position.copy(camera.position);ocam.quaternion.copy(camera.quaternion);ocam.left=-w/2;ocam.right=w/2;ocam.top=h/2;ocam.bottom=-h/2;ocam.near=-radius*6;ocam.far=radius*12;ocam.updateProjectionMatrix();ocam.updateMatrixWorld()}
  renderPass.camera=cam();outline.renderCamera=cam()}
-function homeView(apply=true){if(!apply)return;camera.position.set(radius*1.05,hgt*.55+radius*.45,radius*1.25);controls.target.set(0,hgt*.35,0);controls.update();mark()}
+function homeView(apply=true){if(!apply)return;camera.position.set(center.x+radius*1.05,hgt*.55+radius*.45,center.z+radius*1.25);controls.target.set(center.x,Math.max(baseY,hgt*.35),center.z);controls.update();mark()}
 $('#home').onclick=()=>homeView();
 $('#eye').onclick=()=>{const t=controls.target,p=camera.position;p.y=1.6;t.y=1.6;S.shot.vcorr=true;syncAll();controls.update();save();mark()};
 function shotThumb(){const c=cvs(240,Math.round(240*vh/vw));c.getContext('2d').drawImage(cv,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.75)}
@@ -760,18 +774,22 @@ const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();
 const cutPlane=new THREE.Plane(new THREE.Vector3(0,0,-1),0);var modelBox=new THREE.Box3();
 function applyCut(){const c=S.ui.cut;G.uCut.value=c.on?1:0;G.uPoche.value.set(c.color);$('#cutCtl').hidden=!c.on;$('#cutOn').checked=c.on;$('#cutT').value=c.t;$('#cutCol').value=c.color;
  $$('#cutAx .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===c.axis));$$('[data-pc]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pc===c.color));
- if(!c.on||!model||modelBox.isEmpty()){renderer.clippingPlanes=[];mark();return}
+ renderer.clippingPlanes=[];CLIP.length=0;if(!c.on||!model||modelBox.isEmpty()){mark();return}
  const ax=c.axis,lo=modelBox.min[ax],hi=modelBox.max[ax],v=lo+(hi-lo)*c.t,n=new THREE.Vector3();n[ax]=ax==='y'?(c.flip?1:-1):(c.flip?1:-1);
- cutPlane.normal.copy(n);cutPlane.constant=-n[ax]*v;renderer.clippingPlanes=[cutPlane];capMat.color.set(c.color);if(!capScene.children.length)buildCap();
+ cutPlane.normal.copy(n);cutPlane.constant=-n[ax]*v;cutBox.copy(modelBox);CLIP.push(cutPlane,new THREE.Plane(new THREE.Vector3(1,0,0),-cutBox.max.x),new THREE.Plane(new THREE.Vector3(-1,0,0),cutBox.min.x),new THREE.Plane(new THREE.Vector3(0,0,1),-cutBox.max.z),new THREE.Plane(new THREE.Vector3(0,0,-1),cutBox.min.z));capMat.color.set(c.color);if(!capScene.children.length)buildCap();
  {const S2=radius*12;capMesh.scale.set(S2,S2,1);const pt=n.clone().multiplyScalar(-cutPlane.constant).addScaledVector(n,.0005);capMesh.position.copy(pt);capMesh.lookAt(pt.clone().add(n));capMesh.updateMatrixWorld()}$('#cutTo').textContent=(v-(ax==='y'?0:modelBox.min[ax])).toFixed(2)+'m';mark()}
-const cutVisible=h=>!(S.ui.cut.on&&cutPlane.distanceToPoint(h.point)<0);
-$('#cutOn').onchange=e=>{S.ui.cut.on=e.target.checked;if(S.ui.cut.on&&S.ui.cut.axis==='y'&&S.ui.cut.t===.5)S.ui.cut.t=Math.min(1,Math.max(0,(1.2-modelBox.min.y)/(modelBox.max.y-modelBox.min.y)));applyCut();save()};
-$$('#cutAx .btn').forEach(b=>b.onclick=()=>{const c=S.ui.cut;c.axis=b.dataset.v;c.t=c.axis==='y'?Math.min(1,Math.max(0,(1.2-modelBox.min.y)/(modelBox.max.y-modelBox.min.y))):.5;c.flip=false;applyCut();save()});
+const inCutBox=p=>p.x>cutBox.min.x&&p.x<cutBox.max.x&&p.z>cutBox.min.z&&p.z<cutBox.max.z;
+const cutVisible=h=>!(S.ui.cut.on&&cutPlane.distanceToPoint(h.point)<0&&inCutBox(h.point));
+/* 단면은 건물 주변 영역 안에서만 자른다(도시·지형 전체가 잘리지 않게): 자르는 면 + 영역 네 면을 '모두' 넘을 때만 잘림 */
+function syncClip(){const f=m=>{if(!m||m===capMat||m.clippingPlanes===CLIP)return;m.clippingPlanes=CLIP;m.clipIntersection=true;m.needsUpdate=true};
+ const g=ground&&ground.material;scene.traverse(o=>{if(o.material&&o.material!==g)(Array.isArray(o.material)?o.material:[o.material]).forEach(f)});capScene.traverse(o=>o.material&&f(o.material));f(normalMat);idMats.forEach(f)}
+$('#cutOn').onchange=e=>{S.ui.cut.on=e.target.checked;if(S.ui.cut.on&&S.ui.cut.axis==='y'&&S.ui.cut.t===.5)S.ui.cut.t=Math.min(1,Math.max(0,(floorY+1.2-modelBox.min.y)/(modelBox.max.y-modelBox.min.y)));applyCut();save()};
+$$('#cutAx .btn').forEach(b=>b.onclick=()=>{const c=S.ui.cut;c.axis=b.dataset.v;c.t=c.axis==='y'?Math.min(1,Math.max(0,(floorY+1.2-modelBox.min.y)/(modelBox.max.y-modelBox.min.y))):.5;c.flip=false;applyCut();save()});
 $('#cutT').oninput=e=>{S.ui.cut.t=+e.target.value;applyCut();save()};
 $('#cutFlip').onclick=()=>{S.ui.cut.flip=!S.ui.cut.flip;applyCut();save()};
 $('#cutCol').oninput=e=>{S.ui.cut.color=e.target.value;applyCut();save()};
 $$('[data-pc]').forEach(b=>b.onclick=()=>{S.ui.cut.color=b.dataset.pc;applyCut();save()});
-$('#cutPlan').onclick=()=>{const c=modelBox.getCenter(new THREE.Vector3()),sz=modelBox.getSize(new THREE.Vector3());if(S.ui.cut.axis!=='y'){S.ui.cut.axis='y';S.ui.cut.t=Math.min(1,Math.max(0,(1.2-modelBox.min.y)/(sz.y)));S.ui.cut.flip=false;applyCut()}
+$('#cutPlan').onclick=()=>{const c=modelBox.getCenter(new THREE.Vector3()),sz=modelBox.getSize(new THREE.Vector3());if(S.ui.cut.axis!=='y'){S.ui.cut.axis='y';S.ui.cut.t=Math.min(1,Math.max(0,(floorY+1.2-modelBox.min.y)/(sz.y)));S.ui.cut.flip=false;applyCut()}
  setView('top')};
 /* ---------- 보기: 투시 / 엑소노 / 평면 / 입면 ---------- */
 const VIEWS={top:[0,1,.0001],front:[0,0,1],back:[0,0,-1],left:[-1,0,0],right:[1,0,0],axo:[1,1,1]};
@@ -799,13 +817,13 @@ $('#tint').oninput=e=>{clearTimeout(tintT);tintT=setTimeout(()=>setA({tint:e.tar
 $('#mscale').oninput=e=>{const v=+(2**+e.target.value).toFixed(2);$('#mscaleo').textContent=v.toFixed(2)+'×';clearTimeout(scT);scT=setTimeout(()=>setA({scale:v}),80)};let scT;
 $('#rot').onclick=()=>{const a=curA()||defA();setA({rot:((a.rot||0)+90)%180})};
 $('#resetm').onclick=()=>{if(S.sel&&S.sel.type==='obj'){const ud=S.sel.it.mesh.userData;if(ud.ov)delete ud.ov[S.sel.it.i??0];applyItem(S.sel.it);buildGroups();updateSel();save();mark()}else setA(defA())};
-const AUTO=[[/glass|유리|window|창|pane/i,'유리'],[/brick|벽돌|조적/i,'벽돌'],[/concrete|콘크리트|conc|slab|슬래브|column|기둥|wall|벽|plaster|미장/i,'콘크리트·미장'],
+const AUTO=[[/glass|유리|window|창|pane/i,'유리'],[/brick|벽돌|조적/i,'벽돌'],[/concrete|콘크리트|conc|slab|슬래브|column|기둥|wall|벽|plaster|미장|석고|gypsum/i,'콘크리트·미장'],
  [/ply|합판|wood|목재|나무|timber|cedar|oak|floor|마루|deck|데크|stair|계단|door|문|shelf|선반|table|책상|desk|cabinet/i,'목재'],[/steel|metal|금속|철|iron|alum|frame|프레임|rail|난간|mullion|roof|지붕|pipe/i,'금속'],
  [/tile|타일/i,'타일'],[/stone|돌|석|marble|granite|rock/i,'돌'],[/sofa|cush|rug|carpet|curtain|fabric|bed|침대|소파|커튼|러그|패브릭|천/i,'패브릭'],
  [/leaf|plant|tree|grass|식물|나무잎|잎|잔디|vegetation|shrub|garden|정원/i,'식물'],[/ground|site|terrain|land|대지|바닥|지면|road|도로|paving|포장|path/i,'조경·바닥'],[/paper|종이/i,'종이']];
 const FALLBACK={'유리':'glass','식물':'grass','패브릭':'fabric'};
 const cdist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
-function autoPick(g){const txt=[g.key,...g.items.slice(0,6).map(i=>i.mesh.name||'')].join(' '),hex=parseInt(g.color.slice(1),16),col=[hex>>16,hex>>8&255,hex&255];
+function autoPick(g){if(g.items.some(i=>i.mesh.userData.merged))return{id:'paint',flat:true};const txt=[g.key,...g.items.slice(0,6).map(i=>i.mesh.name||'')].join(' '),hex=parseInt(g.color.slice(1),16),col=[hex>>16,hex>>8&255,hex&255];
  let cat=(AUTO.find(([re])=>re.test(g.key))||AUTO.find(([re])=>re.test(txt))||[])[1];if(g.key==='__ground')cat='조경·바닥';
  if(cat!=='유리'&&cat!=='식물'&&(col[0]+col[1]+col[2])/3>222&&g.key!=='__ground')return{id:'paint',flat:true};
  const usable=LIB.filter(it=>!it.special&&it.avg&&it.id!=='paint');
@@ -848,7 +866,7 @@ $('#zup').onclick=()=>{zup=!zup;if(model){fitModel();applyLight();homeView();mar
 /* ---------- 렌더 루프 ---------- */
 let last=performance.now();
 function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;moveKeys(dt);if(controls.update())dirty=true;if(!dirty)return;dirty=false;
- syncCam();for(const p of pplGroup.children)p.rotation.y=Math.atan2(rcam.position.x-p.position.x,rcam.position.z-p.position.z);composer.render()}
+ syncCam();for(const p of pplGroup.children)p.rotation.y=Math.atan2(rcam.position.x-p.position.x,rcam.position.z-p.position.z);syncClip();composer.render()}
 requestAnimationFrame(loop);
 
 /* ---------- 내보내기 ---------- */
