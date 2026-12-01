@@ -169,6 +169,10 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
   <div class="seg" id="cutKind"><button class="btn sm" data-k="people" aria-pressed="true">사람</button><button class="btn sm" data-k="trees" aria-pressed="false">나무·풀</button><button class="btn sm" data-k="animals" aria-pressed="false">동물</button></div>
   <div class="grid" id="cuts" style="margin-top:8px"></div>
   <div class="seg" style="margin-top:8px"><button class="btn sm" id="clearppl">모두 지우기</button></div>
+  <h2 style="margin-top:18px">하늘 배경</h2>
+  <p class="hint">화면 뒤에 종이 한 장처럼 평평하게 깔려요. 카메라를 돌려도 그대로예요.</p>
+  <div class="grid" id="skies"></div>
+  <label class="chk" style="display:flex;gap:6px;align-items:center;margin-top:8px;font-size:13px"><input type="checkbox" id="noGround"> 바닥 면 숨기기 (엑소노·평면에서 하늘이 보이게)</label>
   <div class="box" id="pbox">
    <span id="ptxt">놓인 사람을 클릭하면 여기서 다듬을 수 있어요.</span>
    <div id="pctl" hidden>
@@ -793,6 +797,17 @@ function renderCuts(){const k=S.ppl.kind||'people';$$('#cutKind .btn').forEach(b
  const L=CUTS.filter(c=>c.kind===k);$('#cuts').innerHTML=L.length?L.map(c=>`<button class="tile cut${S.ppl.cut===c.file?' on':''}" data-f="${c.file}"><span class="im" style="background-image:url('${CUT_BASE()+c.file}')"></span></button>`).join(''):'<p class="hint">불러오는 중이거나 아직 없어요.</p>';
  $$('#cuts .tile').forEach(b=>b.onclick=()=>{S.ppl.cut=S.ppl.cut===b.dataset.f?null:b.dataset.f;S.ppl.fig=null;$$('#cuts .tile').forEach(x=>x.classList.toggle('on',x.dataset.f===S.ppl.cut));if(S.ppl.cut)toast('바닥이나 윗면을 클릭해서 놓으세요')})}
 $$('#cutKind .btn').forEach(b=>b.onclick=()=>{S.ppl.kind=b.dataset.k;renderCuts()});
+let SKIES=[];const skyCache=new Map(),SKY_BASE=()=>location.hostname.endsWith('github.io')?'sky/':`https://raw.githubusercontent.com/${REPO}/main/sky/`;
+function skyTex(f){if(!skyCache.has(f)){const t=new THREE.TextureLoader().load(SKY_BASE()+f,()=>mark());t.colorSpace=THREE.SRGBColorSpace;t.userData.sky=true;skyCache.set(f,t)}return skyCache.get(f)}
+/* 하늘: 화면 고정 배경(포토샵 맨 아래 레이어처럼), 화면 비율에 맞춰 잘라서 꽉 채움 */
+function syncSky(){const f=S.ui.sky;if(f){const t=skyTex(f);if(scene.background!==t)scene.background=t;const im=t.image;if(im&&im.width){const sz=renderer.getSize(new THREE.Vector2()),A=sz.x/sz.y,I=im.width/im.height;
+  if(A>I){t.repeat.set(1,I/A);t.offset.set(0,(1-I/A)/2)}else{t.repeat.set(A/I,1);t.offset.set((1-A/I)/2,0)}}}
+ else if(scene.background&&scene.background.userData&&scene.background.userData.sky)applyLook();
+ if(ground)ground.visible=!S.ui.noGround}
+async function loadSkies(){try{const r=await fetch(SKY_BASE()+'index.json');if(r.ok)SKIES=await r.json()}catch(e){}renderSkies()}
+function renderSkies(){$('#skies').innerHTML=`<button class="tile cut${!S.ui.sky?' on':''}" data-f=""><span class="im" style="display:grid;place-items:center;font-size:12px">없음</span></button>`+SKIES.map(c=>`<button class="tile cut${S.ui.sky===c.file?' on':''}" data-f="${c.file}"><span class="im" style="background-image:url('${SKY_BASE()+c.file}');background-size:cover"></span></button>`).join('');
+ $$('#skies .tile').forEach(b=>b.onclick=()=>{S.ui.sky=b.dataset.f||null;renderSkies();syncSky();save();mark()});$('#noGround').checked=!!S.ui.noGround}
+$('#noGround').onchange=e=>{S.ui.noGround=e.target.checked;syncSky();save();mark()};
 function restorePeople(){(saved.people||[]).forEach(s=>{try{pplGroup.add(makePerson(s))}catch(e){}})}
 
 /* ---------- 포인터: 선택 / 놓기 / 끌기 ---------- */
@@ -876,7 +891,7 @@ function save(){clearTimeout(saveT);saveT=setTimeout(()=>{if(!modelName)return;c
 function loadSaved(){saved={};try{saved=JSON.parse(localStorage.getItem('collage:'+modelName)||'{}')||{}}catch(e){}
  if(saved.a)for(const [k,a] of Object.entries(saved.a))if(groups.has(k)&&libById(a.mat))groups.get(k).a={...defA(),...a};
  if(saved.ov)items.forEach(it=>{const o=saved.ov[it.mesh.userData.idx];if(o)it.mesh.userData.ov=o});
- ['light','look','shot','exp'].forEach(k=>saved[k]&&Object.assign(S[k],saved[k]));if(saved.ui)Object.assign(S.ui,saved.ui);if(typeof S.ui.lines!=='string')S.ui.lines='white';lineStyle();$('#tLines').value=S.ui.lines;$('#tShadow').checked=S.ui.shadow;S.light.ao=false;S.shot.aspect='화면';S.shots=saved.shots||[];if(saved.ppl)Object.assign(S.ppl,saved.ppl);syncAll();renderFigs();
+ ['light','look','shot','exp'].forEach(k=>saved[k]&&Object.assign(S[k],saved[k]));if(saved.ui)Object.assign(S.ui,saved.ui);try{renderSkies()}catch(e){}if(typeof S.ui.lines!=='string')S.ui.lines='white';lineStyle();$('#tLines').value=S.ui.lines;$('#tShadow').checked=S.ui.shadow;S.light.ao=false;S.shot.aspect='화면';S.shots=saved.shots||[];if(saved.ppl)Object.assign(S.ppl,saved.ppl);syncAll();renderFigs();
  if(saved.cam){camera.position.fromArray(saved.cam.p);controls.target.fromArray(saved.cam.t);controls.update()}else homeView()}
 
 /* ---------- 모델 불러오기 ---------- */
@@ -894,7 +909,7 @@ $('#zup').onclick=()=>{zup=!zup;if(model){fitModel();applyLight();homeView();mar
 /* ---------- 렌더 루프 ---------- */
 let last=performance.now();
 function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;moveKeys(dt);if(controls.update())dirty=true;if(!dirty)return;dirty=false;
- syncCam();faceCam();syncClip();composer.render()}
+ syncCam();faceCam();syncSky();syncClip();composer.render()}
 requestAnimationFrame(loop);
 
 /* ---------- 내보내기 ---------- */
@@ -904,7 +919,7 @@ $$('#esize .btn').forEach(b=>b.onclick=()=>{S.exp.size=+b.dataset.v;syncAll();sa
 function dims(){const a=vw/vh,L=S.exp.size;return a>=1?[L,Math.round(L/a)]:[Math.round(L*a),L]}
 function edim(){const[w,h]=dims();$('#edim').textContent=`${w} × ${h}px로 저장돼요.`}
 function grab(){const c=cvs(renderer.domElement.width,renderer.domElement.height);c.getContext('2d').drawImage(renderer.domElement,0,0);return c}
-function atSize(w,h,fn){const oc=outline.enabled;outline.enabled=false;setSize(w,h,1);syncCam();faceCam();
+function atSize(w,h,fn){const oc=outline.enabled;outline.enabled=false;setSize(w,h,1);syncCam();faceCam();syncSky();
  try{return fn()}finally{outline.enabled=oc;layout()}}
 let dl=null;
 if(window.claude&&window.claude.use)window.claude.use('downloads').then(x=>{dl=x}).catch(()=>{});
@@ -973,7 +988,7 @@ $('#layers').onclick=async()=>{if(!model)return;const[w,h]=dims();const btn=$('#
 
 /* ---------- 시작 ---------- */
 buildLib();loadUserTextures();(async()=>{for(const it of LIB){if(it.special)continue;libThumb(it);const el=$(`#lib .tile[data-id="${it.id}"] .im`);if(el)el.style.backgroundImage=`url(${it.thumb})`;await new Promise(r=>setTimeout(r,0))}if(model){buildGroups()}})();
-renderFigs();loadCuts();syncAll();layout();
+renderFigs();loadCuts();loadSkies();syncAll();layout();
 showLoad('고양이 집 모델 불러오는 중…',.02);
 {const urls=['/_blob/2859e9b3c4d34e8479d9dc22a97c9a46','model.glb'];const tryLoad=i=>gltfL.load(urls[i],g=>{setModel(g.scene,'cat_house_full_v4.glb');over.hidden=true},x=>{if(x.total)showLoad('고양이 집 모델 불러오는 중…',x.loaded/x.total)},e=>{if(i+1<urls.length)return tryLoad(i+1);console.error(e);showLoad('예시 모델을 못 불러왔어요. 위의 "모델 열기"로 GLB나 OBJ를 열어 주세요.',0)});tryLoad(0)}
 window.__app={S,sun,renderer,scene,rcam,THREE,get groups(){return groups},get items(){return items},setA,selectGroup,addPerson,FIGS,camera,controls,mark,dims,atSize,composer,grab,pplGroup};
