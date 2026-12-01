@@ -73,6 +73,8 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
 .load{background:var(--panel);border-radius:12px;padding:16px 20px;min-width:240px;box-shadow:0 10px 30px rgba(0,0,0,.2);pointer-events:auto}
 .bar{height:6px;border-radius:3px;background:var(--line);margin-top:10px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc)}
 .help{position:absolute;left:12px;bottom:10px;color:#fff;font-size:12px;text-shadow:0 1px 2px rgba(0,0,0,.6);pointer-events:none;max-width:calc(100% - 24px)}
+.scenes{position:absolute;left:10px;right:10px;bottom:30px;display:flex;gap:6px;align-items:flex-end;z-index:2;overflow-x:auto;pointer-events:none}.scenes>*{pointer-events:auto}.scenes .btn{background:color-mix(in srgb,var(--panel) 92%,transparent);white-space:nowrap}
+.scn{position:relative;flex:none;width:96px;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:3px;cursor:pointer;font-size:11px;text-align:center}.scn img{display:block;width:100%;border-radius:5px}.scn .x{position:absolute;top:1px;right:4px;font-weight:600;color:#555;cursor:pointer}.scn:hover{outline:2px solid var(--acc)}
 .views{position:absolute;top:10px;left:10px;right:10px;display:flex;flex-wrap:wrap;gap:6px;z-index:2;pointer-events:none}.views .btn{pointer-events:auto;background:color-mix(in srgb,var(--panel) 90%,transparent)}.views .btn[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
 .toast{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:20px;font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
 .toast.on{opacity:1}
@@ -226,6 +228,7 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
 </aside>
 
 <main class="stage" id="stage">
+ <div class="scenes" id="scenes"></div>
  <div class="views" id="views"><button class="btn sm" data-view="persp">투시</button><button class="btn sm" data-view="axo">엑소노</button><button class="btn sm" data-view="top">평면 (위)</button><button class="btn sm" data-view="front">정면</button><button class="btn sm" data-view="back">배면</button><button class="btn sm" data-view="left">좌측면</button><button class="btn sm" data-view="right">우측면</button></div>
  <canvas id="cv" tabindex="0" aria-label="3D 뷰포트"></canvas>
  <div class="over" id="over"><div class="load"><div id="ltxt">고양이 집 모델 불러오는 중…</div><div class="bar"><i id="lbar"></i></div></div></div>
@@ -312,12 +315,12 @@ const edge=new ShaderPass({uniforms:{tDiffuse:{value:null},tN:{value:null},tD:{v
   bool p0=i0.r>.99&&i0.g<.01&&i0.b>.99,p1=i.r>.99&&i.g<.01&&i.b>.99;if(p0&&p1)return 0.;if(p0!=p1)return 1.;
   float e=step(.04,1.-dot(n0,n));e=max(e,step(.02,abs(d-d0)/min(d,d0)));e=max(e,step(.002,length(i-i0)));return e;}
  float es(vec2 b,vec2 px){vec3 n0=texture2D(tN,b).rgb*2.-1.;float d0=lz(b);vec3 i0=texture2D(tI,b).rgb;vec2 h=px*(uSil>.5?1.1:.5);return max(max(ed(b,vec2(h.x,0.),n0,d0,i0),ed(b,vec2(-h.x,0.),n0,d0,i0)),max(ed(b,vec2(0.,h.y),n0,d0,i0),ed(b,vec2(0.,-h.y),n0,d0,i0)));}
- float silE(vec2 b,vec2 px){float a0=texture2D(tI,b).a,e=0.,r=max(.5,uSilW*uRes.y/1600.);
-  for(int k=0;k<12;k++){float an=float(k)*.5236;vec2 d=vec2(cos(an),sin(an))*px;
-   for(int j=1;j<=3;j++){vec2 u=b+d*r*float(j)/3.;e=max(e,step(.5,abs(texture2D(tI,u).a-a0)));}}return e;}
+ float silE(vec2 b,vec2 px){float a0=texture2D(tI,b).a,hw=max(.5,uSilW*uRes.y/1600.),dm=1e3;
+  for(int k=0;k<16;k++){float an=float(k)*.3927;vec2 d=vec2(cos(an),sin(an))*px;
+   for(int j=0;j<8;j++){float t=.25+(hw+1.)*float(j)/7.;if(t<dm&&abs(texture2D(tI,b+d*t).a-a0)>.5)dm=t;}}
+  return 1.-smoothstep(hw-.25,hw+.75,dm);}
  void main(){vec4 c=texture2D(tDiffuse,vUv);vec2 px=1./uRes,q=px*.25;
- if(uSil>.5){float e=(silE(vUv+vec2(-q.x,-q.y),px)+silE(vUv+vec2(q.x,-q.y),px)+silE(vUv+vec2(-q.x,q.y),px)+silE(vUv+vec2(q.x,q.y),px))*.25;
-  vec3 lc=uCol;if(uCol.r>.9&&dot(c.rgb,vec3(.299,.587,.114))>.78)lc=c.rgb*.72;gl_FragColor=vec4(mix(c.rgb,lc,e*uA),c.a);return;}
+ if(uSil>.5){float e=silE(vUv,px);gl_FragColor=vec4(mix(c.rgb,uCol,e),c.a);return;}
   float e=(es(vUv+vec2(-q.x,-q.y),px)+es(vUv+vec2(q.x,-q.y),px)+es(vUv+vec2(-q.x,q.y),px)+es(vUv+vec2(q.x,q.y),px))*.25;
   vec3 lc=uCol;if(uCol.r>.9&&dot(c.rgb,vec3(.299,.587,.114))>.78)lc=c.rgb*.72;c.rgb=mix(c.rgb,lc,e*uA);gl_FragColor=c;}`});
 edge.uniforms.tN.value=eN.texture;edge.uniforms.tD.value=eN.depthTexture;edge.uniforms.tI.value=eI.texture;
@@ -564,8 +567,8 @@ function setModel(obj,name){modelIsGltf=!/\.obj$/i.test(name);try{consolidate(ob
  const gk='__ground';groups.set(gk,{key:gk,label:'대지 (바닥면)',items:[{mesh:ground,i:null,orig:ground.userData.orig,g:null}],color:'#d9d6cf',a:defA()});
  groups.get(gk).items[0].g=groups.get(gk);items.push(groups.get(gk).items[0]);
  buildIdMats();capScene.clear();{const seen=new Set();for(const it of items){if(it.mesh===ground||seen.has(it.mesh))continue;seen.add(it.mesh);classify(it.mesh)}}S.sel=null;loadSaved();applyAll();buildGroups();updateSel();applyLight();applyLook();applyShot();renderShots();
- {const ca=Math.atan2(camera.position.x-controls.target.x,camera.position.z-controls.target.z)*180/Math.PI;S.light.az=S.ui.sunAz??Math.round(((ca+70)%360+360)%360);$('#tSunAz').value=S.light.az;$('#tShadow').checked=S.ui.shadow;$('#shctl').hidden=!S.ui.shadow;$('#tShK').value=S.ui.shK;lastCut=null;applyLight();syncLens();if(!S.ui.cut)S.ui.cut={on:false,axis:'z',t:.5,flip:false,color:'#1e1f22'};applyCut();ortho=S.ui.view&&S.ui.view!=='persp';$$('#views .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===(S.ui.view||'persp')))}
- restorePeople();mark();
+ restoreUi();
+ restorePeople();renderScenes();mark();
 }
 function fitModel(){lastCut=null;if(items)items.forEach(i=>{if(i.mesh)delete i.mesh.userData.minY});model.rotation.set(zup?-Math.PI/2:0,0,0);model.scale.setScalar(1);model.position.set(0,0,0);model.updateMatrixWorld(true);
  let b=new THREE.Box3().setFromObject(model);const s=unitScale(b.getSize(new THREE.Vector3()));model.scale.setScalar(s);model.updateMatrixWorld(true);
@@ -820,6 +823,23 @@ async function loadSkies(){try{const r=await fetch(SKY_BASE()+'index.json');if(r
 function renderSkies(){$('#skies').innerHTML=`<button class="tile cut${!S.ui.sky?' on':''}" data-f=""><span class="im" style="display:grid;place-items:center;font-size:12px">없음</span></button>`+SKIES.map(c=>`<button class="tile cut${S.ui.sky===c.file?' on':''}" data-f="${c.file}"><span class="im" style="background-image:url('${SKY_BASE()+c.file}');background-size:cover"></span></button>`).join('');
  $$('#skies .tile').forEach(b=>b.onclick=()=>{S.ui.sky=b.dataset.f||null;renderSkies();syncSky();save();mark()});$('#noGround').checked=!!S.ui.noGround}
 $('#noGround').onchange=e=>{S.ui.noGround=e.target.checked;syncSky();save();mark()};
+function restoreUi(){const ca=Math.atan2(camera.position.x-controls.target.x,camera.position.z-controls.target.z)*180/Math.PI;S.light.az=S.ui.sunAz??Math.round(((ca+70)%360+360)%360);$('#tSunAz').value=S.light.az;$('#tShadow').checked=S.ui.shadow;$('#shctl').hidden=!S.ui.shadow;$('#tShK').value=S.ui.shK;lastCut=null;applyLight();syncLens();if(!S.ui.cut)S.ui.cut={on:false,axis:'z',t:.5,flip:false,color:'#1e1f22'};applyCut();ortho=S.ui.view&&S.ui.view!=='persp';$$('#views .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===(S.ui.view||'persp')))}
+/* ---------- 장면 저장: 카메라·뷰·렌즈·선·그림자·단면·하늘·재질·사람까지 한 번에 ---------- */
+function sceneSnap(){const ov={};items.forEach(it=>{if(it.mesh.userData.ov)ov[it.mesh.userData.idx]=it.mesh.userData.ov});
+ return JSON.parse(JSON.stringify({a:Object.fromEntries([...groups.values()].map(g=>[g.key,g.a])),ov,ui:S.ui,shot:S.shot,cam:{p:camera.position.toArray(),t:controls.target.toArray()},people:pplGroup.children.map(p=>({...p.userData.spec,pos:p.position.toArray()}))}))}
+function sceneThumb(){composer.render();const c=cvs(160,Math.round(160*cv.height/cv.width));c.getContext('2d').drawImage(cv,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.7)}
+function applyScene(sc){const d=JSON.parse(JSON.stringify(sc.d));
+ for(const g of groups.values())if(d.a&&d.a[g.key]&&libById(d.a[g.key].mat))g.a={...defA(),...d.a[g.key]};
+ items.forEach(it=>{const o=d.ov&&d.ov[it.mesh.userData.idx];if(o)it.mesh.userData.ov=o;else delete it.mesh.userData.ov});
+ Object.assign(S.ui,d.ui);Object.assign(S.shot,d.shot||{});syncUiExtra();renderSkies();lineStyle();$('#tLines').value=S.ui.lines;
+ camera.position.fromArray(d.cam.p);controls.target.fromArray(d.cam.t);controls.update();
+ applyAll();buildGroups();updateSel();applyLook();applyShot();restoreUi();
+ [...pplGroup.children].forEach(p=>removePerson(p,true));(d.people||[]).forEach(s=>{try{pplGroup.add(makePerson(s))}catch(e){}});
+ save();mark();toast(sc.n+' 불러옴')}
+function renderScenes(){const el=$('#scenes');if(!el)return;el.innerHTML=`<button class="btn sm" id="scAdd">＋ 장면 저장</button>`+(S.scenes||[]).map((s,i)=>`<div class="scn" data-i="${i}" title="클릭: 불러오기 · 더블클릭: 이름 바꾸기"><img src="${s.img}" alt=""><span>${esc(s.n)}</span><b class="x" data-i="${i}">×</b></div>`).join('');
+ $('#scAdd').onclick=()=>{S.scenes=S.scenes||[];S.scenes.push({n:'장면 '+(S.scenes.length+1),img:sceneThumb(),d:sceneSnap()});renderScenes();save();toast('장면을 저장했어요')};
+ el.querySelectorAll('.scn').forEach(d=>{d.onclick=e=>{const i=+d.dataset.i;if(e.target.classList.contains('x')){S.scenes.splice(i,1);renderScenes();save();return}applyScene(S.scenes[i])};
+  d.ondblclick=()=>{const i=+d.dataset.i,n=prompt('장면 이름',S.scenes[i].n);if(n){S.scenes[i].n=n;renderScenes();save()}}})}
 function restorePeople(){(saved.people||[]).forEach(s=>{try{pplGroup.add(makePerson(s))}catch(e){}})}
 
 /* ---------- 포인터: 선택 / 놓기 / 끌기 ---------- */
@@ -898,12 +918,12 @@ $$('.tab').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;$$('.tab').forEach(x=>x.s
 /* ---------- 저장 (이 브라우저) ---------- */
 let saved={},saveT;
 function save(){clearTimeout(saveT);saveT=setTimeout(()=>{if(!modelName)return;const ov={};items.forEach(it=>{if(it.mesh.userData.ov)ov[it.mesh.userData.idx]=it.mesh.userData.ov});
- const data={a:Object.fromEntries([...groups.values()].map(g=>[g.key,g.a])),ov,light:S.light,look:S.look,shot:S.shot,shots:S.shots,cam:{p:camera.position.toArray(),t:controls.target.toArray()},people:pplGroup.children.map(p=>({...p.userData.spec,pos:p.position.toArray()})),ppl:{style:S.ppl.style,seed:S.ppl.seed},exp:S.exp,ui:S.ui};
+ const data={a:Object.fromEntries([...groups.values()].map(g=>[g.key,g.a])),ov,light:S.light,look:S.look,shot:S.shot,shots:S.shots,scenes:S.scenes||[],cam:{p:camera.position.toArray(),t:controls.target.toArray()},people:pplGroup.children.map(p=>({...p.userData.spec,pos:p.position.toArray()})),ppl:{style:S.ppl.style,seed:S.ppl.seed},exp:S.exp,ui:S.ui};
  try{localStorage.setItem('collage:'+modelName,JSON.stringify(data))}catch(e){}},400)}
 function loadSaved(){saved={};try{saved=JSON.parse(localStorage.getItem('collage:'+modelName)||'{}')||{}}catch(e){}
  if(saved.a)for(const [k,a] of Object.entries(saved.a))if(groups.has(k)&&libById(a.mat))groups.get(k).a={...defA(),...a};
  if(saved.ov)items.forEach(it=>{const o=saved.ov[it.mesh.userData.idx];if(o)it.mesh.userData.ov=o});
- ['light','look','shot','exp'].forEach(k=>saved[k]&&Object.assign(S[k],saved[k]));if(saved.ui)Object.assign(S.ui,saved.ui);try{syncUiExtra()}catch(e){}try{renderSkies()}catch(e){}if(typeof S.ui.lines!=='string')S.ui.lines='white';lineStyle();$('#tLines').value=S.ui.lines;$('#tShadow').checked=S.ui.shadow;S.light.ao=false;S.shot.aspect='화면';S.shots=saved.shots||[];if(saved.ppl)Object.assign(S.ppl,saved.ppl);syncAll();renderFigs();
+ ['light','look','shot','exp'].forEach(k=>saved[k]&&Object.assign(S[k],saved[k]));if(saved.ui)Object.assign(S.ui,saved.ui);try{syncUiExtra()}catch(e){}try{renderSkies()}catch(e){}if(typeof S.ui.lines!=='string')S.ui.lines='white';lineStyle();$('#tLines').value=S.ui.lines;$('#tShadow').checked=S.ui.shadow;S.light.ao=false;S.shot.aspect='화면';S.shots=saved.shots||[];S.scenes=saved.scenes||[];if(saved.ppl)Object.assign(S.ppl,saved.ppl);syncAll();renderFigs();
  if(saved.cam){camera.position.fromArray(saved.cam.p);controls.target.fromArray(saved.cam.t);controls.update()}else homeView()}
 
 /* ---------- 모델 불러오기 ---------- */
@@ -941,7 +961,7 @@ async function saveFile(name,blob,preview){if(!dl&&window.claude&&window.claude.
  else{const a=document.createElement('a');a.href=u;a.download=name;a.click();$('#dtitle').textContent=name;$('#dmsg').textContent='이 화면에서는 파일 저장이 막혀 있을 수 있어요. 받아지지 않았다면 Claude 앱이나 브라우저에서 이 페이지를 직접 열어 주세요.';$('#dimg').hidden=true;$('#dlg').showModal()}}
 $('#dclose').onclick=()=>$('#dlg').close();
 $('#png2').onclick=()=>$('#png').click();
-function lineStyle(){const m=S.ui.lines,sil=m==='silB'||m==='silW',wh=m==='white'||m==='silW';Object.assign(S.look,{mode:'collage',grain:0,vig:0,lineW:m==='none'?0:1,lineC:wh?'#ffffff':'#1e1f22',lineA:wh?.95:sil?.92:.75});edge.uniforms.uSil.value=sil?1:0;if(S.ui.silW==null)S.ui.silW=2;edge.uniforms.uSilW.value=S.ui.silW;$('#silctl').hidden=!sil;$('#tSilW').value=S.ui.silW;$('#tSilWo').textContent=S.ui.silW}
+function lineStyle(){const m=S.ui.lines,sil=m==='silB'||m==='silW',wh=m==='white'||m==='silW';Object.assign(S.look,{mode:'collage',grain:0,vig:0,lineW:m==='none'?0:1,lineC:sil?(wh?'#ffffff':'#000000'):wh?'#ffffff':'#1e1f22',lineA:wh?.95:sil?.92:.75});edge.uniforms.uSil.value=sil?1:0;if(S.ui.silW==null)S.ui.silW=2;edge.uniforms.uSilW.value=S.ui.silW;$('#silctl').hidden=!sil;$('#tSilW').value=S.ui.silW;$('#tSilWo').textContent=S.ui.silW}
 $('#tSilW').oninput=e=>{S.ui.silW=+e.target.value;edge.uniforms.uSilW.value=S.ui.silW;$('#tSilWo').textContent=S.ui.silW;save();mark()};
 $('#tLines').value=S.ui.lines;$('#tShadow').checked=S.ui.shadow;$('#shctl').hidden=!S.ui.shadow;$('#tShK').value=S.ui.shK;
 $('#tLines').onchange=e=>{S.ui.lines=e.target.value;lineStyle();applyLook();save()};lineStyle();
