@@ -107,7 +107,8 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
  <select id="unit" class="btn sm" aria-label="모델 단위" hidden><option value="auto">단위 자동</option><option value="m">m</option><option value="cm">cm</option><option value="mm">mm</option></select>
  <select id="tLines" class="btn sm" aria-label="선"><option value="white">흰 선</option><option value="black">검은 선</option><option value="none">선 없음</option></select><label class="chk" style="margin:0 4px"><input type="checkbox" id="tShadow"> 그림자</label>
  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute);margin-right:6px">렌즈<input type="range" id="tLens" min="10" max="85" step="1" style="width:90px"><output id="tLensO" style="min-width:38px">24mm</output></label>
- <span id="shctl" hidden style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute)">해 방향<input type="range" id="tSunAz" min="0" max="360" step="1" style="width:90px">진하기<input type="range" id="tShK" min=".05" max=".8" step=".01" style="width:70px"></span>
+ <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute)">재질 크기<input type="range" id="tTexK" min="-1" max="3" step=".05" style="width:80px"><output id="tTexKo" style="min-width:30px">1×</output></span>
+ <span id="shctl" hidden style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute)">해 방향<input type="range" id="tSunAz" min="0" max="360" step="1" style="width:90px">진하기<input type="range" id="tShK" min=".05" max=".8" step=".01" style="width:70px">그레인<input type="range" id="tShG" min="0" max="1" step=".01" style="width:70px"></span>
  <button class="btn pri" id="png2">PNG 저장</button>
  <button class="btn sm" id="zup" hidden title="Rhino에서 Z축이 위로 나온 OBJ일 때">Z-up 돌리기</button>
 </header>
@@ -140,7 +141,7 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
   <div class="grid" id="lib"></div>
   <h2>고른 재질 다듬기</h2>
   <div class="ctl"><label for="tint">색 덧입히기</label><input type="color" id="tint" value="#ffffff"><span></span></div>
-  <div class="ctl"><label for="mscale">패턴 크기</label><input type="range" id="mscale" min="-2" max="2" step=".05" value="0"><output id="mscaleo">1.0×</output></div>
+  <div class="ctl"><label for="mscale">패턴 크기</label><input type="range" id="mscale" min="-2" max="4" step=".05" value="0"><output id="mscaleo">1.0×</output></div>
   <div class="seg"><button class="btn sm" id="rot">패턴 90° 돌리기</button><button class="btn sm" id="resetm">원래 색으로</button></div>
  </section>
 
@@ -493,7 +494,8 @@ function libTex(it){if(texCache.has(it.id))return texCache.get(it.id);const c=dr
  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=renderer.capabilities.getMaxAnisotropy();libThumb(it);texCache.set(it.id,t);return t}
 
 /* ---------- 포토샵 콜라주 음영: 빛 받는 면 / 그림자 면 두 단계로만 ---------- */
-const G={uCut:{value:0},uPoche:{value:new THREE.Color('#1e1f22')},uMode:{value:1},uShade:{value:new THREE.Color(.55,.58,.64)},uLit:{value:new THREE.Color(1,1,1)},uExp:{value:1},uSoftS:{value:.12}};
+const G={uCut:{value:0},uPoche:{value:new THREE.Color('#1e1f22')},uMode:{value:1},uShade:{value:new THREE.Color(.55,.58,.64)},uLit:{value:new THREE.Color(1,1,1)},uExp:{value:1},uSoftS:{value:.12},uTexK:{value:1},uGrain:{value:.6},uGrainT:{value:null}};
+{const t=new THREE.TextureLoader().load((location.hostname.endsWith('github.io')?'':'https://raw.githubusercontent.com/heesoo-jeong/collage-studio/main/')+'textures/11_GRAIN_PAPER/2a38c63288f1d2b892f6e2d8251348e2.jpg',()=>mark&&mark());t.wrapS=t.wrapT=THREE.RepeatWrapping;G.uGrainT.value=t}
 const COLLAGE=`gl_FragDepth=gl_FragCoord.z;if(uMode>.5){vec3 cb=diffuseColor.rgb;float csh=1.;
 #if defined(USE_SHADOWMAP)&&NUM_DIR_LIGHT_SHADOWS>0
  DirectionalLightShadow cds=directionalLightShadows[0];
@@ -501,9 +503,14 @@ const COLLAGE=`gl_FragDepth=gl_FragCoord.z;if(uMode>.5){vec3 cb=diffuseColor.rgb
  float cnl=dot(normalize(normal),directionalLights[0].direction);if(cnl<.2)craw=0.;
  csh=mix(1.,smoothstep(.5-uSoftS,.5+uSoftS,craw),step(.001,cds.shadowIntensity));
 #endif
- outgoingLight=mix(cb*uShade,cb,csh)*uExp;if(uCut>.5&&!gl_FrontFacing){outgoingLight=uPoche;gl_FragDepth=min(1.,gl_FragCoord.z+3e-5);}}
+ float shA=1.-csh;vec2 gq=gl_FragCoord.xy/vec2(736.,1308.);float gp=texture2D(uGrainT,gq).r,gb=texture2D(uGrainT,gq,5.).r;
+ vec2 gq2=gl_FragCoord.xy/vec2(2900.,5200.)+.37;float gl=texture2D(uGrainT,gq2).r-texture2D(uGrainT,gq2,5.).r;
+ float gn=clamp(.5+(gp-gb)*3.2+gl*2.5,0.,1.);
+ float sh2=clamp(shA*(1.+uGrain*(gn-.5)*.9),0.,1.);
+ vec3 sTone=mix(vec3(1.),uShade,sh2)*(1.-uGrain*shA*(gn-.5)*.18);
+ outgoingLight=cb*sTone*uExp;if(uCut>.5&&!gl_FrontFacing){outgoingLight=uPoche;gl_FragDepth=min(1.,gl_FragCoord.z+3e-5);}}
 #include <opaque_fragment>`;
-function collagePatch(sh){Object.assign(sh.uniforms,G);sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uMode,uExp,uSoftS,uCut;uniform vec3 uShade,uLit,uPoche;').replace('#include <opaque_fragment>',COLLAGE)}
+function collagePatch(sh){Object.assign(sh.uniforms,G);sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uMode,uExp,uSoftS,uCut,uGrain;uniform sampler2D uGrainT;uniform vec3 uShade,uLit,uPoche;').replace('#include <opaque_fragment>',COLLAGE)}
 /* ---------- 삼평면 매핑 재질: UV 없이 실제 크기로 패턴을 붙임 ---------- */
 const matCache=new Map(), allMats=new Set();
 function triMat(it,a){const key=`${it.id}|${a.tint}|${a.scale}|${a.rot}`;if(matCache.has(key))return matCache.get(key);
@@ -512,7 +519,7 @@ function triMat(it,a){const key=`${it.id}|${a.tint}|${a.scale}|${a.rot}`;if(matC
  m.userData.base={rough:it.rough??.9};
  m.onBeforeCompile=sh=>{sh.uniforms.uTri={value:tex};sh.uniforms.uSz={value:sz};sh.uniforms.uRot={value:rot};
   sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vTP;varying vec3 vTN;').replace('#include <project_vertex>','#include <project_vertex>\nvTP=(modelMatrix*vec4(transformed,1.)).xyz;vTN=normalize(mat3(modelMatrix)*objectNormal);');
-  sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uTri;uniform vec2 uSz;uniform float uRot;varying vec3 vTP;varying vec3 vTN;vec2 trp(vec2 p){float c=cos(uRot),s=sin(uRot);return mat2(c,s,-s,c)*p/uSz;}')
+  sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D uTri;uniform vec2 uSz;uniform float uRot,uTexK;varying vec3 vTP;varying vec3 vTN;vec2 trp(vec2 p){float c=cos(uRot),s=sin(uRot);return mat2(c,s,-s,c)*p/(uSz*uTexK);}')
    .replace('#include <map_fragment>','vec3 tb=pow(abs(normalize(vTN)),vec3(6.));tb/=tb.x+tb.y+tb.z;vec3 tc=texture2D(uTri,trp(vTP.zy)).rgb*tb.x+texture2D(uTri,trp(vTP.xz)).rgb*tb.y+texture2D(uTri,trp(vTP.xy)).rgb*tb.z;diffuseColor.rgb*=tc;');collagePatch(sh)};
  m.customProgramCacheKey=()=>'tri';m.shadowSide=THREE.BackSide;matCache.set(key,m);allMats.add(m);return m}
 function origMat(o){const k='o|'+o.uuid;if(matCache.has(k))return matCache.get(k);
@@ -891,7 +898,7 @@ function save(){clearTimeout(saveT);saveT=setTimeout(()=>{if(!modelName)return;c
 function loadSaved(){saved={};try{saved=JSON.parse(localStorage.getItem('collage:'+modelName)||'{}')||{}}catch(e){}
  if(saved.a)for(const [k,a] of Object.entries(saved.a))if(groups.has(k)&&libById(a.mat))groups.get(k).a={...defA(),...a};
  if(saved.ov)items.forEach(it=>{const o=saved.ov[it.mesh.userData.idx];if(o)it.mesh.userData.ov=o});
- ['light','look','shot','exp'].forEach(k=>saved[k]&&Object.assign(S[k],saved[k]));if(saved.ui)Object.assign(S.ui,saved.ui);try{renderSkies()}catch(e){}if(typeof S.ui.lines!=='string')S.ui.lines='white';lineStyle();$('#tLines').value=S.ui.lines;$('#tShadow').checked=S.ui.shadow;S.light.ao=false;S.shot.aspect='화면';S.shots=saved.shots||[];if(saved.ppl)Object.assign(S.ppl,saved.ppl);syncAll();renderFigs();
+ ['light','look','shot','exp'].forEach(k=>saved[k]&&Object.assign(S[k],saved[k]));if(saved.ui)Object.assign(S.ui,saved.ui);try{syncUiExtra()}catch(e){}try{renderSkies()}catch(e){}if(typeof S.ui.lines!=='string')S.ui.lines='white';lineStyle();$('#tLines').value=S.ui.lines;$('#tShadow').checked=S.ui.shadow;S.light.ao=false;S.shot.aspect='화면';S.shots=saved.shots||[];if(saved.ppl)Object.assign(S.ppl,saved.ppl);syncAll();renderFigs();
  if(saved.cam){camera.position.fromArray(saved.cam.p);controls.target.fromArray(saved.cam.t);controls.update()}else homeView()}
 
 /* ---------- 모델 불러오기 ---------- */
@@ -935,6 +942,9 @@ $('#tLines').onchange=e=>{S.ui.lines=e.target.value;lineStyle();applyLook();save
 $('#tShadow').onchange=e=>{S.ui.shadow=e.target.checked;$('#shctl').hidden=!S.ui.shadow;applyLight();save()};
 $('#tSunAz').oninput=e=>{S.light.az=+e.target.value;S.ui.sunAz=S.light.az;applyLight();save()};
 $('#tShK').oninput=e=>{S.ui.shK=+e.target.value;applyLight();save()};
+$('#tShG').oninput=e=>{S.ui.shG=+e.target.value;G.uGrain.value=S.ui.shG;save();mark()};
+$('#tTexK').oninput=e=>{S.ui.texK=+(2**+e.target.value).toFixed(2);G.uTexK.value=S.ui.texK;$('#tTexKo').textContent=S.ui.texK.toFixed(1)+'×';save();mark()};
+function syncUiExtra(){if(S.ui.shG==null)S.ui.shG=.6;if(S.ui.texK==null)S.ui.texK=2;G.uGrain.value=S.ui.shG;G.uTexK.value=S.ui.texK;$('#tShG').value=S.ui.shG;$('#tTexK').value=Math.log2(S.ui.texK);$('#tTexKo').textContent=S.ui.texK.toFixed(1)+'×'}syncUiExtra();
 const mm2fov=mm=>2*Math.atan(12/mm)*180/Math.PI,fov2mm=f=>Math.round(12/Math.tan(f*Math.PI/360));
 function syncLens(){const mm=fov2mm(S.shot.fov);$('#tLens').value=mm;$('#tLensO').textContent=mm+'mm'}
 $('#tLens').oninput=e=>{const mm=+e.target.value;S.shot.fov=mm2fov(mm);$('#tLensO').textContent=mm+'mm';applyShot();save()};syncLens();
