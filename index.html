@@ -120,6 +120,13 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
  </div>
 
  <section class="pane on" id="p-mat">
+  <h2>단면 자르기</h2>
+  <label class="chk"><input type="checkbox" id="cutOn"> 단면으로 자르기</label>
+  <div id="cutCtl" hidden>
+   <div class="seg" id="cutAx"><button class="btn sm" data-v="z">앞뒤로 자르기</button><button class="btn sm" data-v="x">좌우로 자르기</button><button class="btn sm" data-v="y">높이로 자르기 (평면)</button></div>
+   <div class="ctl"><label for="cutT">자르는 위치</label><input type="range" id="cutT" min="0" max="1" step=".002"><output id="cutTo"></output></div>
+   <div class="seg"><button class="btn sm" id="cutFlip">반대쪽 보기</button><button class="btn sm" id="cutPlan">위에서 내려다보기</button><label class="chk" style="margin:0 0 0 4px"><input type="color" id="cutCol" style="width:36px;height:28px"> 잘린 면 색</label></div>
+  </div>
   <h2>모델 안의 재질 묶음</h2>
   <p class="hint">"자동으로 재질 넣기"를 누르면 레이어(재질) 이름과 원래 색을 보고 견본에서 알아서 골라 넣어요. 직접 바꾸려면 줄을 누르거나 화면에서 객체를 클릭하세요. Shift+클릭은 그 객체 하나만.</p>
   <div class="rows" id="groups"></div>
@@ -244,7 +251,7 @@ const S={tab:'mat',sel:null,
  light:{az:110,alt:40,sun:2.8,suncol:'#fff1de',soft:3,shadow:.9,amb:.6,shcol:'#dfe6f0',ao:false,aoI:.8,exp:1},
  look:{mode:'collage',lineW:0,lineA:.8,lineC:'#2a2b2e',bg:'grad',c1:'#dce3ea',c2:'#f5f3ee',grain:.35,vig:.22,sat:.95,warm:.1,con:1,bri:0,gloss:.35},
  shot:{aspect:'화면',fov:45,vcorr:false},shots:[],
- ppl:{style:'water',fig:null,seed:1},exp:{size:2400},ui:{lines:'white',shadow:false,sunAz:null,shK:.3}};
+ ppl:{style:'water',fig:null,seed:1},exp:{size:2400},ui:{lines:'white',shadow:false,sunAz:null,shK:.3,cut:{on:false,axis:'z',t:.5,flip:false,color:'#1e1f22'}}};
 let modelName='', unitMode='auto', zup=false, dirty=true;
 const mark=()=>{dirty=true};
 
@@ -456,7 +463,7 @@ function libTex(it){if(texCache.has(it.id))return texCache.get(it.id);const c=dr
  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=renderer.capabilities.getMaxAnisotropy();libThumb(it);texCache.set(it.id,t);return t}
 
 /* ---------- 포토샵 콜라주 음영: 빛 받는 면 / 그림자 면 두 단계로만 ---------- */
-const G={uMode:{value:1},uShade:{value:new THREE.Color(.55,.58,.64)},uLit:{value:new THREE.Color(1,1,1)},uExp:{value:1},uSoftS:{value:.12}};
+const G={uCut:{value:0},uPoche:{value:new THREE.Color('#1e1f22')},uMode:{value:1},uShade:{value:new THREE.Color(.55,.58,.64)},uLit:{value:new THREE.Color(1,1,1)},uExp:{value:1},uSoftS:{value:.12}};
 const COLLAGE=`if(uMode>.5){vec3 cb=diffuseColor.rgb;float csh=1.;
 #if defined(USE_SHADOWMAP)&&NUM_DIR_LIGHT_SHADOWS>0
  DirectionalLightShadow cds=directionalLightShadows[0];
@@ -464,9 +471,9 @@ const COLLAGE=`if(uMode>.5){vec3 cb=diffuseColor.rgb;float csh=1.;
  vec3 cfn=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));if(dot(cfn,vViewPosition)<0.)cfn=-cfn;float cnl=dot(cfn,directionalLights[0].direction);if(cnl<.12)craw=0.;
  csh=mix(1.,smoothstep(.5-uSoftS,.5+uSoftS,craw),step(.001,cds.shadowIntensity));
 #endif
- outgoingLight=mix(cb*uShade,cb,csh)*uExp;}
+ outgoingLight=mix(cb*uShade,cb,csh)*uExp;if(uCut>.5&&!gl_FrontFacing)outgoingLight=uPoche;}
 #include <opaque_fragment>`;
-function collagePatch(sh){Object.assign(sh.uniforms,G);sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uMode,uExp,uSoftS;uniform vec3 uShade,uLit;').replace('#include <opaque_fragment>',COLLAGE)}
+function collagePatch(sh){Object.assign(sh.uniforms,G);sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uMode,uExp,uSoftS,uCut;uniform vec3 uShade,uLit,uPoche;').replace('#include <opaque_fragment>',COLLAGE)}
 /* ---------- 삼평면 매핑 재질: UV 없이 실제 크기로 패턴을 붙임 ---------- */
 const matCache=new Map(), allMats=new Set();
 function triMat(it,a){const key=`${it.id}|${a.tint}|${a.scale}|${a.rot}`;if(matCache.has(key))return matCache.get(key);
@@ -503,13 +510,13 @@ function setModel(obj,name){
  const gk='__ground';groups.set(gk,{key:gk,label:'대지 (바닥면)',items:[{mesh:ground,i:null,orig:ground.userData.orig,g:null}],color:'#d9d6cf',a:defA()});
  groups.get(gk).items[0].g=groups.get(gk);items.push(groups.get(gk).items[0]);
  buildIdMats();S.sel=null;loadSaved();applyAll();buildGroups();updateSel();applyLight();applyLook();applyShot();renderShots();
- {const ca=Math.atan2(camera.position.x-controls.target.x,camera.position.z-controls.target.z)*180/Math.PI;S.light.az=S.ui.sunAz??Math.round(((ca+70)%360+360)%360);$('#tSunAz').value=S.light.az;$('#tShadow').checked=S.ui.shadow;$('#shctl').hidden=!S.ui.shadow;$('#tShK').value=S.ui.shK;lastCut=null;applyLight();syncLens()}
+ {const ca=Math.atan2(camera.position.x-controls.target.x,camera.position.z-controls.target.z)*180/Math.PI;S.light.az=S.ui.sunAz??Math.round(((ca+70)%360+360)%360);$('#tSunAz').value=S.light.az;$('#tShadow').checked=S.ui.shadow;$('#shctl').hidden=!S.ui.shadow;$('#tShK').value=S.ui.shK;lastCut=null;applyLight();syncLens();if(!S.ui.cut)S.ui.cut={on:false,axis:'z',t:.5,flip:false,color:'#1e1f22'};applyCut()}
  restorePeople();mark();
 }
 function fitModel(){lastCut=null;if(items)items.forEach(i=>{if(i.mesh)delete i.mesh.userData.minY});model.rotation.set(zup?-Math.PI/2:0,0,0);model.scale.setScalar(1);model.position.set(0,0,0);model.updateMatrixWorld(true);
  let b=new THREE.Box3().setFromObject(model);const s=unitScale(b.getSize(new THREE.Vector3()));model.scale.setScalar(s);model.updateMatrixWorld(true);
  b=new THREE.Box3().setFromObject(model);const c=b.getCenter(new THREE.Vector3());const keepY=b.min.y<-.05&&b.max.y>.05;model.position.set(-c.x,keepY?0:-b.min.y,-c.z);model.updateMatrixWorld(true);
- b=new THREE.Box3().setFromObject(model);const sz=b.getSize(new THREE.Vector3());radius=Math.max(1,sz.length()/2);hgt=Math.max(1,b.max.y);baseY=b.min.y;center.set(0,(b.min.y+b.max.y)/2,0);
+ b=new THREE.Box3().setFromObject(model);modelBox.copy(b);const sz=b.getSize(new THREE.Vector3());radius=Math.max(1,sz.length()/2);hgt=Math.max(1,b.max.y);baseY=b.min.y;center.set(0,(b.min.y+b.max.y)/2,0);
  root.add(model);
  if(!ground){const gm=new THREE.MeshStandardMaterial({color:'#d9d6cf',roughness:1});gm.onBeforeCompile=collagePatch;ground=new THREE.Mesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),gm);ground.receiveShadow=true;ground.name='대지';ground.userData.orig=gm;gm.name='대지';scene.add(ground)}
  ground.scale.set(radius*10,1,radius*10);ground.position.y=baseY-.004;
@@ -723,8 +730,23 @@ function restorePeople(){(saved.people||[]).forEach(s=>{try{pplGroup.add(makePer
 
 /* ---------- 포인터: 선택 / 놓기 / 끌기 ---------- */
 const ray=new THREE.Raycaster(),ndc=new THREE.Vector2();
+/* ---------- 단면 ---------- */
+const cutPlane=new THREE.Plane(new THREE.Vector3(0,0,-1),0);var modelBox=new THREE.Box3();
+function applyCut(){const c=S.ui.cut;G.uCut.value=c.on?1:0;G.uPoche.value.set(c.color);$('#cutCtl').hidden=!c.on;$('#cutOn').checked=c.on;$('#cutT').value=c.t;$('#cutCol').value=c.color;
+ $$('#cutAx .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===c.axis));
+ if(!c.on||!model||modelBox.isEmpty()){renderer.clippingPlanes=[];mark();return}
+ const ax=c.axis,lo=modelBox.min[ax],hi=modelBox.max[ax],v=lo+(hi-lo)*c.t,n=new THREE.Vector3();n[ax]=ax==='y'?(c.flip?1:-1):(c.flip?1:-1);
+ cutPlane.normal.copy(n);cutPlane.constant=-n[ax]*v;renderer.clippingPlanes=[cutPlane];$('#cutTo').textContent=(v-(ax==='y'?0:modelBox.min[ax])).toFixed(2)+'m';mark()}
+const cutVisible=h=>!(S.ui.cut.on&&cutPlane.distanceToPoint(h.point)<0);
+$('#cutOn').onchange=e=>{S.ui.cut.on=e.target.checked;if(S.ui.cut.on&&S.ui.cut.axis==='y'&&S.ui.cut.t===.5)S.ui.cut.t=Math.min(1,Math.max(0,(1.2-modelBox.min.y)/(modelBox.max.y-modelBox.min.y)));applyCut();save()};
+$$('#cutAx .btn').forEach(b=>b.onclick=()=>{const c=S.ui.cut;c.axis=b.dataset.v;c.t=c.axis==='y'?Math.min(1,Math.max(0,(1.2-modelBox.min.y)/(modelBox.max.y-modelBox.min.y))):.5;c.flip=false;applyCut();save()});
+$('#cutT').oninput=e=>{S.ui.cut.t=+e.target.value;applyCut();save()};
+$('#cutFlip').onclick=()=>{S.ui.cut.flip=!S.ui.cut.flip;applyCut();save()};
+$('#cutCol').oninput=e=>{S.ui.cut.color=e.target.value;applyCut();save()};
+$('#cutPlan').onclick=()=>{const c=modelBox.getCenter(new THREE.Vector3()),sz=modelBox.getSize(new THREE.Vector3());if(S.ui.cut.axis!=='y'){S.ui.cut.axis='y';S.ui.cut.t=Math.min(1,Math.max(0,(1.2-modelBox.min.y)/(sz.y)));S.ui.cut.flip=false;applyCut()}
+ camera.position.set(c.x+.001,modelBox.max.y+Math.max(sz.x,sz.z)*1.3,c.z+.01);controls.target.set(c.x,modelBox.min.y,c.z);S.shot.vcorr=false;controls.update();save();mark()};
 function setRay(e){const r=cv.getBoundingClientRect();ndc.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);syncCam();ray.setFromCamera(ndc,rcam)}
-function hitSurface(e){setRay(e);const hs=ray.intersectObjects(model?[model,ground]:[ground],true);for(const h of hs){if(!h.face)continue;const n=h.face.normal.clone().transformDirection(h.object.matrixWorld);if(Math.abs(n.y)>.6)return h}return null}
+function hitSurface(e){setRay(e);const hs=ray.intersectObjects(model?[model,ground]:[ground],true).filter(cutVisible);for(const h of hs){if(!h.face)continue;const n=h.face.normal.clone().transformDirection(h.object.matrixWorld);if(Math.abs(n.y)>.6)return h}return null}
 let down=null,drag=null;
 cv.addEventListener('pointerdown',e=>{cv.focus();down={x:e.clientX,y:e.clientY};if(S.tab==='ppl'&&e.button===0){setRay(e);const h=ray.intersectObjects(pplGroup.children,false)[0];if(h){selectPerson(h.object);drag=h.object;controls.enabled=false;cv.setPointerCapture(e.pointerId)}}});
 cv.addEventListener('pointermove',e=>{if(!drag)return;const pv=drag.visible;drag.visible=false;const h=hitSurface(e);drag.visible=pv;if(h){drag.position.copy(h.point);mark()}});
@@ -732,7 +754,7 @@ cv.addEventListener('pointerup',e=>{if(drag){drag.userData.spec.pos=drag.positio
  if(!down||Math.hypot(e.clientX-down.x,e.clientY-down.y)>5||e.button!==0){down=null;return}down=null;
  if(S.tab==='ppl'){if(!S.ppl.fig){selectPerson(null);return toast('먼저 사람을 하나 골라 주세요')}const h=hitSurface(e);if(!h)return toast('바닥이나 윗면을 클릭해 주세요');
   const fi=FIGS.findIndex(f=>f.id===S.ppl.fig);addPerson({fig:S.ppl.fig,style:S.ppl.style,seed:S.ppl.seed+fi+pplGroup.children.length*101,pos:h.point.toArray(),scale:1,flip:Math.random()<.5})}
- else if(S.tab==='mat'&&model){setRay(e);const h=ray.intersectObjects([model,ground],true)[0];if(!h){S.sel=null;buildGroups();updateSel();mark();return}
+ else if(S.tab==='mat'&&model){setRay(e);const h=ray.intersectObjects([model,ground],true).filter(cutVisible)[0];if(!h){S.sel=null;buildGroups();updateSel();mark();return}
   const mi=Array.isArray(h.object.material)&&h.face?h.face.materialIndex:null;const it=items.find(x=>x.mesh===h.object&&(x.i===null||x.i===mi))||items.find(x=>x.mesh===h.object);if(!it)return;
   if(e.shiftKey&&it.mesh!==ground){S.sel={type:'obj',it};outline.selectedObjects=[it.mesh];buildGroups();updateSel();mark()}else selectGroup(it.g.key)}});
 ['dragover','dragenter'].forEach(t=>stage.addEventListener(t,e=>{e.preventDefault();stage.classList.add('drop')}));
