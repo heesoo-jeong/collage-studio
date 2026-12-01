@@ -52,6 +52,7 @@ h2:first-child{margin-top:2px}
 .tile.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
 .tile span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .fig .im{aspect-ratio:3/4;background-size:contain;background-color:var(--soft)}
+.cut .im{width:100%;aspect-ratio:3/4;background:var(--soft) center/contain no-repeat}.tile.cut.on{outline:2px solid #2347e0}
 .ctl{display:grid;grid-template-columns:88px minmax(0,1fr) 42px;align-items:center;gap:8px;margin:7px 0}
 .ctl label{color:var(--mute);font-size:13px}
 .ctl output{font-size:12px;color:var(--mute);text-align:right;font-variant-numeric:tabular-nums}
@@ -112,12 +113,12 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
 </header>
 
 <aside>
- <div class="tabs" role="tablist" hidden>
+ <div class="tabs" role="tablist">
   <button class="tab" role="tab" data-t="mat" aria-selected="true">재질</button>
-  <button class="tab" role="tab" data-t="light" aria-selected="false">빛</button>
-  <button class="tab" role="tab" data-t="ppl" aria-selected="false">사람</button>
-  <button class="tab" role="tab" data-t="look" aria-selected="false">분위기</button>
-  <button class="tab" role="tab" data-t="shot" aria-selected="false">샷·저장</button>
+  <button class="tab" role="tab" data-t="light" aria-selected="false" hidden>빛</button>
+  <button class="tab" role="tab" data-t="ppl" aria-selected="false">사람·나무</button>
+  <button class="tab" role="tab" data-t="look" aria-selected="false" hidden>분위기</button>
+  <button class="tab" role="tab" data-t="shot" aria-selected="false" hidden>샷·저장</button>
  </div>
 
  <section class="pane on" id="p-mat">
@@ -161,17 +162,17 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
   <div class="ctl"><label for="exp">노출</label><input type="range" id="exp" min=".4" max="2.2" step=".02"><output></output></div>
  </section>
 
- <section class="pane" id="p-ppl" hidden>
-  <h2>그리는 방식</h2>
-  <div class="seg" id="pstyle"></div>
-  <h2>사람과 고양이</h2>
-  <p class="hint">하나 고른 뒤 화면에서 바닥을 클릭하면 서요. 크기와 그림자는 알아서 맞춰져요. 놓인 사람은 끌어서 옮길 수 있어요.</p>
-  <div class="grid" id="figs"></div>
-  <div class="seg" style="margin-top:8px"><button class="btn sm" id="shuffle">옷 색 섞기</button><button class="btn sm" id="restyle">모두 이 방식으로</button><button class="btn sm" id="clearppl">모두 지우기</button></div>
+ <section class="pane" id="p-ppl">
+  <div hidden><div class="seg" id="pstyle"></div><div class="grid" id="figs"></div><button id="shuffle"></button><button id="restyle"></button></div>
+  <h2>내 에셋 라이브러리</h2>
+  <p class="hint">하나 고른 뒤 화면에서 바닥이나 윗면을 클릭하면 놓여요. 어느 방향에서 봐도 포토샵에서 붙인 것처럼 화면에 평평하게 보여요. 놓인 것은 끌어서 옮기고, Delete 키로 지울 수 있어요.</p>
+  <div class="seg" id="cutKind"><button class="btn sm" data-k="people" aria-pressed="true">사람</button><button class="btn sm" data-k="trees" aria-pressed="false">나무·풀</button><button class="btn sm" data-k="animals" aria-pressed="false">동물</button></div>
+  <div class="grid" id="cuts" style="margin-top:8px"></div>
+  <div class="seg" style="margin-top:8px"><button class="btn sm" id="clearppl">모두 지우기</button></div>
   <div class="box" id="pbox">
    <span id="ptxt">놓인 사람을 클릭하면 여기서 다듬을 수 있어요.</span>
    <div id="pctl" hidden>
-    <div class="ctl"><label for="psc">크기</label><input type="range" id="psc" min=".6" max="1.4" step=".01" value="1"><output></output></div>
+    <div class="ctl"><label for="psc">크기</label><input type="range" id="psc" min=".4" max="2.5" step=".01" value="1"><output></output></div>
     <div class="seg"><button class="btn sm" id="pflip">좌우 반전</button><button class="btn sm" id="pdel">삭제</button></div>
    </div>
   </div>
@@ -746,15 +747,35 @@ function edgeShade(c,flat,dark,gran,r){const W=c.width,H=c.height,s=cvs(W,H),sg=
   const n=(nz[iy*nw+ix]*(1-fx)+nz[iy*nw+ix+1]*fx)*(1-fy)+(nz[(iy+1)*nw+ix]*(1-fx)+nz[(iy+1)*nw+ix+1]*fx)*fy,k=(1-dark*e)*(1-gran*.5+gran*n);
   p[i]*=k;p[i+1]*=k;p[i+2]*=k;if(gran)p[i+3]*=(.8+.2*n)}g.putImageData(d,0,0)}
 let selPerson=null;
-function makePerson(spec){const fig=FIGS.find(f=>f.id===spec.fig),c=figCanvas(fig,spec.style,spec.seed),t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;
+function faceCam(){const c=cam();for(const p of pplGroup.children){if(p.userData.cut){p.quaternion.copy(c.quaternion);p.scale.x=p.userData.spec.flip?-1:1}else p.rotation.y=Math.atan2(rcam.position.x-p.position.x,rcam.position.z-p.position.z)}}
+const CUT_VS=`varying vec2 vUv;
+#include <common>
+#include <clipping_planes_pars_vertex>
+void main(){vUv=uv;
+#include <begin_vertex>
+#include <project_vertex>
+vec4 f=projectionMatrix*modelViewMatrix*vec4(0.,0.,0.,1.);gl_Position.z=(f.z/f.w-1e-4)*gl_Position.w;
+#include <clipping_planes_vertex>
+}`,CUT_FS=`uniform sampler2D map;uniform float uSel;varying vec2 vUv;
+#include <clipping_planes_pars_fragment>
+void main(){
+#include <clipping_planes_fragment>
+vec4 c=texture2D(map,vUv);if(c.a<.5)discard;float e=uSel*step(c.a,.97);gl_FragColor=vec4(mix(c.rgb,vec3(.14,.28,.9),max(e,uSel*.18)),1.);}`;
+let CUTS=[];const cutTexCache=new Map(),CUT_BASE=()=>location.hostname.endsWith('github.io')?'cutouts/':`https://raw.githubusercontent.com/${REPO}/main/cutouts/`;
+function cutTex(file){if(!cutTexCache.has(file)){const t=new THREE.TextureLoader().load(CUT_BASE()+file,()=>mark());t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;cutTexCache.set(file,t)}return cutTexCache.get(file)}
+/* 내 라이브러리의 사람·나무 컷아웃: 늘 화면과 평행(빌보드), 깊이는 발 위치 하나로 → 포토샵 레이어처럼 발보다 앞에 있는 것에만 가려짐 */
+function makeCut(spec){const h=spec.m*(spec.scale||1),w=h*spec.ar,geo=new THREE.PlaneGeometry(w,h).translate(0,h/2,0);
+ const m=new THREE.ShaderMaterial({uniforms:{map:{value:cutTex(spec.cut)},uSel:{value:0}},vertexShader:CUT_VS,fragmentShader:CUT_FS,side:THREE.DoubleSide,clipping:true});
+ const mesh=new THREE.Mesh(geo,m);mesh.userData.spec=spec;mesh.userData.cut=true;mesh.position.fromArray(spec.pos);mesh.scale.x=spec.flip?-1:1;return mesh}
+function makePerson(spec){if(spec.cut)return makeCut(spec);const fig=FIGS.find(f=>f.id===spec.fig),c=figCanvas(fig,spec.style,spec.seed),t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;
  const h=fig.m*(spec.scale||1)*(fig.h/fig.h),w=h*fig.w/fig.h,geo=new THREE.PlaneGeometry(w,h).translate(0,h/2,0);
  const m=new THREE.MeshBasicMaterial({map:t,transparent:true,alphaTest:.04,side:THREE.DoubleSide});const mesh=new THREE.Mesh(geo,m);mesh.castShadow=true;
  mesh.customDepthMaterial=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:t,alphaTest:.5});mesh.userData.spec=spec;mesh.position.fromArray(spec.pos);mesh.scale.x=spec.flip?-1:1;return mesh}
 function addPerson(spec){const m=makePerson(spec);pplGroup.add(m);selectPerson(m);save();mark();return m}
-function removePerson(p,quiet){pplGroup.remove(p);p.geometry.dispose();p.material.map.dispose();p.material.dispose();if(selPerson===p)selectPerson(null);if(!quiet){save();mark()}}
+function removePerson(p,quiet){pplGroup.remove(p);p.geometry.dispose();if(!p.userData.cut)p.material.map.dispose();p.material.dispose();if(selPerson===p)selectPerson(null);if(!quiet){save();mark()}}
 function rebuildPerson(p){const s=p.userData.spec;s.pos=p.position.toArray();const n=makePerson(s);pplGroup.add(n);const was=selPerson===p;removePerson(p,true);if(was)selectPerson(n);save();mark();return n}
-function selectPerson(p){selPerson=p;$('#pctl').hidden=!p;$('#ptxt').textContent=p?`${FIGS.find(f=>f.id===p.userData.spec.fig).n} · ${STY[p.userData.spec.style]} · Delete 키로 지우기`:'놓인 사람을 클릭하면 여기서 다듬을 수 있어요.';
- if(p){$('#psc').value=p.userData.spec.scale||1;$('#psc').nextElementSibling.textContent=pct(+$('#psc').value)}if(S.tab==='ppl')outline.selectedObjects=p?[p]:[];mark()}
+function selectPerson(p){selPerson=p;$('#pctl').hidden=!p;$('#ptxt').textContent=p?(p.userData.cut?'선택됨 · 끌어서 옮기기 · Delete 키로 지우기':`${FIGS.find(f=>f.id===p.userData.spec.fig).n} · ${STY[p.userData.spec.style]} · Delete 키로 지우기`):'놓인 사람을 클릭하면 여기서 다듬을 수 있어요.';
+ if(p){$('#psc').value=p.userData.spec.scale||1;$('#psc').nextElementSibling.textContent=pct(+$('#psc').value)}if(S.tab==='ppl')outline.selectedObjects=p&&!p.userData.cut?[p]:[];pplGroup.children.forEach(q=>q.userData.cut&&(q.material.uniforms.uSel.value=q===p?1:0));mark()}
 function renderFigs(){$('#pstyle').innerHTML=Object.entries(STY).map(([k,v])=>`<button class="btn sm" data-v="${k}" aria-pressed="${k===S.ppl.style}">${v}</button>`).join('');
  $$('#pstyle .btn').forEach(b=>b.onclick=()=>{S.ppl.style=b.dataset.v;renderFigs();save()});
  $('#figs').innerHTML=FIGS.map(f=>`<button class="tile fig${S.ppl.fig===f.id?' on':''}" data-id="${f.id}"><span class="im" data-id="${f.id}"></span><span>${f.n}</span></button>`).join('');
@@ -766,6 +787,12 @@ $('#clearppl').onclick=()=>{[...pplGroup.children].forEach(p=>removePerson(p,tru
 $('#pflip').onclick=()=>{if(!selPerson)return;selPerson.userData.spec.flip=!selPerson.userData.spec.flip;selPerson.scale.x*=-1;save();mark()};
 $('#pdel').onclick=()=>selPerson&&removePerson(selPerson);
 $('#psc').oninput=e=>{if(!selPerson)return;selPerson.userData.spec.scale=+e.target.value;e.target.nextElementSibling.textContent=pct(+e.target.value);clearTimeout(pscT);pscT=setTimeout(()=>selPerson&&rebuildPerson(selPerson),120)};let pscT;
+const KIND_M={people:1.7,trees:5,animals:.3};
+async function loadCuts(){try{const r=await fetch(CUT_BASE()+'index.json');if(r.ok)CUTS=await r.json()}catch(e){}renderCuts()}
+function renderCuts(){const k=S.ppl.kind||'people';$$('#cutKind .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k));
+ const L=CUTS.filter(c=>c.kind===k);$('#cuts').innerHTML=L.length?L.map(c=>`<button class="tile cut${S.ppl.cut===c.file?' on':''}" data-f="${c.file}"><span class="im" style="background-image:url('${CUT_BASE()+c.file}')"></span></button>`).join(''):'<p class="hint">불러오는 중이거나 아직 없어요.</p>';
+ $$('#cuts .tile').forEach(b=>b.onclick=()=>{S.ppl.cut=S.ppl.cut===b.dataset.f?null:b.dataset.f;S.ppl.fig=null;$$('#cuts .tile').forEach(x=>x.classList.toggle('on',x.dataset.f===S.ppl.cut));if(S.ppl.cut)toast('바닥이나 윗면을 클릭해서 놓으세요')})}
+$$('#cutKind .btn').forEach(b=>b.onclick=()=>{S.ppl.kind=b.dataset.k;renderCuts()});
 function restorePeople(){(saved.people||[]).forEach(s=>{try{pplGroup.add(makePerson(s))}catch(e){}})}
 
 /* ---------- 포인터: 선택 / 놓기 / 끌기 ---------- */
@@ -803,7 +830,8 @@ cv.addEventListener('pointerdown',e=>{cv.focus();down={x:e.clientX,y:e.clientY};
 cv.addEventListener('pointermove',e=>{if(!drag)return;const pv=drag.visible;drag.visible=false;const h=hitSurface(e);drag.visible=pv;if(h){drag.position.copy(h.point);mark()}});
 cv.addEventListener('pointerup',e=>{if(drag){drag.userData.spec.pos=drag.position.toArray();drag=null;controls.enabled=true;save();down=null;return}
  if(!down||Math.hypot(e.clientX-down.x,e.clientY-down.y)>5||e.button!==0){down=null;return}down=null;
- if(S.tab==='ppl'){if(!S.ppl.fig){selectPerson(null);return toast('먼저 사람을 하나 골라 주세요')}const h=hitSurface(e);if(!h)return toast('바닥이나 윗면을 클릭해 주세요');
+ if(S.tab==='ppl'){if(!S.ppl.fig&&!S.ppl.cut){selectPerson(null);return toast('먼저 하나 골라 주세요')}const h=hitSurface(e);if(!h)return toast('바닥이나 윗면을 클릭해 주세요');
+  if(S.ppl.cut){const c=CUTS.find(x=>x.file===S.ppl.cut);if(c)addPerson({cut:c.file,ar:c.w/c.h,m:c.m||KIND_M[c.kind]||1.7,pos:h.point.toArray(),scale:1,flip:false});return}
   const fi=FIGS.findIndex(f=>f.id===S.ppl.fig);addPerson({fig:S.ppl.fig,style:S.ppl.style,seed:S.ppl.seed+fi+pplGroup.children.length*101,pos:h.point.toArray(),scale:1,flip:Math.random()<.5})}
  else if(S.tab==='mat'&&model){setRay(e);const h=ray.intersectObjects([model,ground],true).filter(cutVisible)[0];if(!h){S.sel=null;buildGroups();updateSel();mark();return}
   const mi=Array.isArray(h.object.material)&&h.face?h.face.materialIndex:null;const it=items.find(x=>x.mesh===h.object&&(x.i===null||x.i===mi))||items.find(x=>x.mesh===h.object);if(!it)return;
@@ -837,7 +865,7 @@ $('#allorig').onclick=()=>{for(const g of groups.values())g.a=defA();items.forEa
 
 /* ---------- 탭 ---------- */
 $$('.tab').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;$$('.tab').forEach(x=>x.setAttribute('aria-selected',x===b));$$('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+S.tab));
- outline.selectedObjects=S.tab==='mat'&&S.sel?(S.sel.type==='group'?groups.get(S.sel.key).items.map(i=>i.mesh):[S.sel.it.mesh]):S.tab==='ppl'&&selPerson?[selPerson]:[];
+ outline.selectedObjects=S.tab==='mat'&&S.sel?(S.sel.type==='group'?groups.get(S.sel.key).items.map(i=>i.mesh):[S.sel.it.mesh]):S.tab==='ppl'&&selPerson&&!selPerson.userData.cut?[selPerson]:[];
  $('#help').textContent=S.tab==='ppl'?'사람을 고르고 바닥 클릭 · 놓인 사람은 끌어서 이동':S.tab==='mat'?'드래그 회전 · 우클릭 드래그 이동 · 휠 줌 · 클릭 선택 · Shift+클릭 객체 하나':'드래그 회전 · 우클릭 드래그 이동 · 휠 줌';mark()});
 
 /* ---------- 저장 (이 브라우저) ---------- */
@@ -866,7 +894,7 @@ $('#zup').onclick=()=>{zup=!zup;if(model){fitModel();applyLight();homeView();mar
 /* ---------- 렌더 루프 ---------- */
 let last=performance.now();
 function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;moveKeys(dt);if(controls.update())dirty=true;if(!dirty)return;dirty=false;
- syncCam();for(const p of pplGroup.children)p.rotation.y=Math.atan2(rcam.position.x-p.position.x,rcam.position.z-p.position.z);syncClip();composer.render()}
+ syncCam();faceCam();syncClip();composer.render()}
 requestAnimationFrame(loop);
 
 /* ---------- 내보내기 ---------- */
@@ -876,7 +904,7 @@ $$('#esize .btn').forEach(b=>b.onclick=()=>{S.exp.size=+b.dataset.v;syncAll();sa
 function dims(){const a=vw/vh,L=S.exp.size;return a>=1?[L,Math.round(L/a)]:[Math.round(L*a),L]}
 function edim(){const[w,h]=dims();$('#edim').textContent=`${w} × ${h}px로 저장돼요.`}
 function grab(){const c=cvs(renderer.domElement.width,renderer.domElement.height);c.getContext('2d').drawImage(renderer.domElement,0,0);return c}
-function atSize(w,h,fn){const oc=outline.enabled;outline.enabled=false;setSize(w,h,1);syncCam();for(const p of pplGroup.children)p.rotation.y=Math.atan2(rcam.position.x-p.position.x,rcam.position.z-p.position.z);
+function atSize(w,h,fn){const oc=outline.enabled;outline.enabled=false;setSize(w,h,1);syncCam();faceCam();
  try{return fn()}finally{outline.enabled=oc;layout()}}
 let dl=null;
 if(window.claude&&window.claude.use)window.claude.use('downloads').then(x=>{dl=x}).catch(()=>{});
@@ -945,7 +973,7 @@ $('#layers').onclick=async()=>{if(!model)return;const[w,h]=dims();const btn=$('#
 
 /* ---------- 시작 ---------- */
 buildLib();loadUserTextures();(async()=>{for(const it of LIB){if(it.special)continue;libThumb(it);const el=$(`#lib .tile[data-id="${it.id}"] .im`);if(el)el.style.backgroundImage=`url(${it.thumb})`;await new Promise(r=>setTimeout(r,0))}if(model){buildGroups()}})();
-renderFigs();syncAll();layout();
+renderFigs();loadCuts();syncAll();layout();
 showLoad('고양이 집 모델 불러오는 중…',.02);
 {const urls=['/_blob/2859e9b3c4d34e8479d9dc22a97c9a46','model.glb'];const tryLoad=i=>gltfL.load(urls[i],g=>{setModel(g.scene,'cat_house_full_v4.glb');over.hidden=true},x=>{if(x.total)showLoad('고양이 집 모델 불러오는 중…',x.loaded/x.total)},e=>{if(i+1<urls.length)return tryLoad(i+1);console.error(e);showLoad('예시 모델을 못 불러왔어요. 위의 "모델 열기"로 GLB나 OBJ를 열어 주세요.',0)});tryLoad(0)}
 window.__app={S,sun,renderer,scene,rcam,THREE,get groups(){return groups},get items(){return items},setA,selectGroup,addPerson,FIGS,camera,controls,mark,dims,atSize,composer,grab,pplGroup};
