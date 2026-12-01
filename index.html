@@ -1000,7 +1000,7 @@ $('#layers').onclick=async()=>{if(!model)return;const[w,h]=dims();const btn=$('#
 buildLib();loadUserTextures();(async()=>{for(const it of LIB){if(it.special)continue;libThumb(it);const el=$(`#lib .tile[data-id="${it.id}"] .im`);if(el)el.style.backgroundImage=`url(${it.thumb})`;await new Promise(r=>setTimeout(r,0))}if(model){buildGroups()}})();
 renderFigs();loadCuts();loadSkies();syncAll();layout();
 showLoad('고양이 집 모델 불러오는 중…',.02);
-{const urls=['/_blob/2859e9b3c4d34e8479d9dc22a97c9a46','model.glb'];const tryLoad=i=>gltfL.load(urls[i],g=>{setModel(g.scene,'cat_house_full_v4.glb');over.hidden=true},x=>{if(x.total)showLoad('고양이 집 모델 불러오는 중…',x.loaded/x.total)},e=>{if(i+1<urls.length)return tryLoad(i+1);console.error(e);showLoad('예시 모델을 못 불러왔어요. 위의 "모델 열기"로 GLB나 OBJ를 열어 주세요.',0)});tryLoad(0)}
+{const urls=['mokpo.glb'];const tryLoad=i=>gltfL.load(urls[i],g=>{setModel(g.scene,'목포_리모델링.glb');over.hidden=true},x=>{if(x.total)showLoad('목포 모델 불러오는 중…',x.loaded/x.total)},e=>{if(i+1<urls.length)return tryLoad(i+1);console.error(e);showLoad('예시 모델을 못 불러왔어요. 위의 "모델 열기"로 GLB나 OBJ를 열어 주세요.',0)});tryLoad(0)}
 window.__app={S,sun,renderer,scene,rcam,THREE,get groups(){return groups},get items(){return items},setA,selectGroup,addPerson,FIGS,camera,controls,mark,dims,atSize,composer,grab,pplGroup};
 }
 </script>
