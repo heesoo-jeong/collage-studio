@@ -301,14 +301,15 @@ const edge=new ShaderPass({uniforms:{tDiffuse:{value:null},tN:{value:null},tD:{v
  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
  fragmentShader:`uniform sampler2D tDiffuse,tN,tD,tI;uniform vec2 uRes;uniform float uW,uA,cn,cf,uOrtho;uniform vec3 uCol;varying vec2 vUv;
  float lz(vec2 u){float d=texture2D(tD,u).r;return uOrtho>.5?cn+d*(cf-cn)+1000.:cn*cf/(cf-d*(cf-cn));}
- float ed(vec2 o,vec3 n0,float d0,vec3 i0){vec2 u=vUv+o;vec3 n=texture2D(tN,u).rgb*2.-1.;float d=lz(u);vec3 i=texture2D(tI,u).rgb;
+ float ed(vec2 b,vec2 o,vec3 n0,float d0,vec3 i0){vec2 u=b+o;vec3 n=texture2D(tN,u).rgb*2.-1.;float d=lz(u);vec3 i=texture2D(tI,u).rgb;
   bool p0=i0.r>.99&&i0.g<.01&&i0.b>.99,p1=i.r>.99&&i.g<.01&&i.b>.99;if(p0&&p1)return 0.;if(p0!=p1)return 1.;
   float e=step(.04,1.-dot(n0,n));e=max(e,step(.02,abs(d-d0)/min(d,d0)));e=max(e,step(.002,length(i-i0)));return e;}
- void main(){vec4 c=texture2D(tDiffuse,vUv);vec2 px=uW/uRes;vec3 n0=texture2D(tN,vUv).rgb*2.-1.;float d0=lz(vUv);vec3 i0=texture2D(tI,vUv).rgb;
-  float e=max(ed(vec2(px.x,0.),n0,d0,i0),ed(vec2(0.,px.y),n0,d0,i0));
+ float es(vec2 b,vec2 px){vec3 n0=texture2D(tN,b).rgb*2.-1.;float d0=lz(b);vec3 i0=texture2D(tI,b).rgb;vec2 h=px*.5;return max(max(ed(b,vec2(h.x,0.),n0,d0,i0),ed(b,vec2(-h.x,0.),n0,d0,i0)),max(ed(b,vec2(0.,h.y),n0,d0,i0),ed(b,vec2(0.,-h.y),n0,d0,i0)));}
+ void main(){vec4 c=texture2D(tDiffuse,vUv);vec2 px=1./uRes,q=px*.25;
+  float e=(es(vUv+vec2(-q.x,-q.y),px)+es(vUv+vec2(q.x,-q.y),px)+es(vUv+vec2(-q.x,q.y),px)+es(vUv+vec2(q.x,q.y),px))*.25;
   vec3 lc=uCol;if(uCol.r>.9&&dot(c.rgb,vec3(.299,.587,.114))>.78)lc=c.rgb*.72;c.rgb=mix(c.rgb,lc,e*uA);gl_FragColor=c;}`});
 edge.uniforms.tN.value=eN.texture;edge.uniforms.tD.value=eN.depthTexture;edge.uniforms.tI.value=eI.texture;
-edge.setSize=(w,h)=>{eN.setSize(w,h);eI.setSize(w,h);edge.uniforms.uRes.value.set(w,h);edge.uniforms.uW.value=1};
+edge.setSize=(w,h)=>{eN.setSize(w*2,h*2);eI.setSize(w*2,h*2);edge.uniforms.uRes.value.set(w,h);edge.uniforms.uW.value=1};
 {const er=edge.render.bind(edge);const cc=new THREE.Color();edge.render=(rd,wb,rb,dt,mk)=>{const bg=scene.background,pv=pplGroup.visible,au=rd.shadowMap.autoUpdate;rd.getClearColor(cc);const ca=rd.getClearAlpha();
  scene.background=null;pplGroup.visible=false;rd.shadowMap.autoUpdate=false;rd.setClearColor(0,0);
  scene.overrideMaterial=normalMat;rd.setRenderTarget(eN);rd.clear();rd.render(scene,cam());scene.overrideMaterial=null;
@@ -325,10 +326,11 @@ const stOps=op=>({colorWrite:false,depthWrite:false,depthTest:false,stencilWrite
 const stBack=new THREE.MeshBasicMaterial({side:THREE.BackSide,...stOps(THREE.IncrementWrapStencilOp)}),stFront=new THREE.MeshBasicMaterial({side:THREE.FrontSide,...stOps(THREE.DecrementWrapStencilOp)});
 const capMat=new THREE.MeshBasicMaterial({color:'#1e1f22',side:THREE.DoubleSide,stencilWrite:true,stencilRef:0,stencilFunc:THREE.NotEqualStencilFunc,stencilFail:THREE.ReplaceStencilOp,stencilZFail:THREE.ReplaceStencilOp,stencilZPass:THREE.ReplaceStencilOp});
 const capMesh=new THREE.Mesh(new THREE.PlaneGeometry(1,1),capMat);capMesh.renderOrder=2;
-function isClosed(geo){const pos=geo.attributes.position,idx=geo.index,key=i=>Math.round(pos.getX(i)*1e4)+','+Math.round(pos.getY(i)*1e4)+','+Math.round(pos.getZ(i)*1e4);const vid=new Map(),id=i=>{const k=key(i);let v=vid.get(k);if(v===undefined){v=vid.size;vid.set(k,v)}return v};
+function isClosed(geo){const pos=geo.attributes.position,idx=geo.index,key=i=>Math.round(pos.getX(i)*1e3)+','+Math.round(pos.getY(i)*1e3)+','+Math.round(pos.getZ(i)*1e3);const vid=new Map(),id=i=>{const k=key(i);let v=vid.get(k);if(v===undefined){v=vid.size;vid.set(k,v)}return v};
  const n=idx?idx.count:pos.count,get=i=>idx?idx.getX(i):i,E=new Map();for(let t=0;t<n;t+=3){const a=id(get(t)),b=id(get(t+1)),c=id(get(t+2));for(const[u,w]of[[a,b],[b,c],[c,a]]){const k=u<w?u*4194304+w:w*4194304+u;E.set(k,(E.get(k)||0)+1)}}
- for(const v of E.values())if(v<2)return false;return true}
-function buildCap(){capScene.clear();const seen=new Set();for(const it of items){const m=it.mesh;if(seen.has(m)||m===ground)continue;seen.add(m);if(m.userData.closed===undefined){try{m.userData.closed=isClosed(m.geometry)}catch(e){m.userData.closed=false}}if(!m.userData.closed)continue;
+ let open=0;for(const v of E.values())if(v<2)open++;return open<=Math.max(2,E.size*.03)}
+function buildCap(){capScene.clear();const seen=new Set();for(const it of items){const m=it.mesh;if(seen.has(m)||m===ground)continue;seen.add(m);if(m.userData.closed===undefined){try{m.userData.closed=isClosed(m.geometry)}catch(e){m.userData.closed=false}const sz=new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());m.userData.thick=Math.min(sz.x,sz.y,sz.z)>.006}
+  const mt=Array.isArray(m.material)?m.material[0]:m.material;if(mt&&mt.transparent&&mt.opacity<.9)continue;if(!m.userData.closed&&!m.userData.thick)continue;
   m.updateWorldMatrix(true,false);for(const mat of[stBack,stFront]){const sm=new THREE.Mesh(m.geometry,mat);sm.matrixAutoUpdate=false;sm.matrix.copy(m.matrixWorld);sm.renderOrder=1;capScene.add(sm)}}capScene.add(capMesh)}
 const capPass={enabled:true,needsSwap:false,clear:false,renderToScreen:false,setSize(){},dispose(){},render(rd,wb,rb){if(!S.ui.cut||!S.ui.cut.on||!capScene.children.length)return;const ac=rd.autoClear;rd.autoClear=false;rd.setRenderTarget(rb);rd.clearStencil();rd.render(capScene,cam());rd.autoClear=ac}};
 composer.addPass(renderPass);composer.addPass(capPass);composer.addPass(gtao);composer.addPass(edge);composer.addPass(outline);composer.addPass(new OutputPass());composer.addPass(style);
@@ -482,14 +484,14 @@ function libTex(it){if(texCache.has(it.id))return texCache.get(it.id);const c=dr
 
 /* ---------- 포토샵 콜라주 음영: 빛 받는 면 / 그림자 면 두 단계로만 ---------- */
 const G={uCut:{value:0},uPoche:{value:new THREE.Color('#1e1f22')},uMode:{value:1},uShade:{value:new THREE.Color(.55,.58,.64)},uLit:{value:new THREE.Color(1,1,1)},uExp:{value:1},uSoftS:{value:.12}};
-const COLLAGE=`if(uMode>.5){vec3 cb=diffuseColor.rgb;float csh=1.;
+const COLLAGE=`gl_FragDepth=gl_FragCoord.z;if(uMode>.5){vec3 cb=diffuseColor.rgb;float csh=1.;
 #if defined(USE_SHADOWMAP)&&NUM_DIR_LIGHT_SHADOWS>0
  DirectionalLightShadow cds=directionalLightShadows[0];
  float craw=getShadow(directionalShadowMap[0],cds.shadowMapSize,1.,cds.shadowBias,cds.shadowRadius,vDirectionalShadowCoord[0]);
  vec3 cfn=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));if(dot(cfn,vViewPosition)<0.)cfn=-cfn;float cnl=dot(cfn,directionalLights[0].direction);if(cnl<.12)craw=0.;
  csh=mix(1.,smoothstep(.5-uSoftS,.5+uSoftS,craw),step(.001,cds.shadowIntensity));
 #endif
- outgoingLight=mix(cb*uShade,cb,csh)*uExp;if(uCut>.5&&!gl_FrontFacing)outgoingLight=uPoche;}
+ outgoingLight=mix(cb*uShade,cb,csh)*uExp;if(uCut>.5&&!gl_FrontFacing){outgoingLight=uPoche;gl_FragDepth=min(1.,gl_FragCoord.z+3e-5);}}
 #include <opaque_fragment>`;
 function collagePatch(sh){Object.assign(sh.uniforms,G);sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uMode,uExp,uSoftS,uCut;uniform vec3 uShade,uLit,uPoche;').replace('#include <opaque_fragment>',COLLAGE)}
 /* ---------- 삼평면 매핑 재질: UV 없이 실제 크기로 패턴을 붙임 ---------- */
