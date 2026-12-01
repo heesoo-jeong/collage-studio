@@ -329,7 +329,11 @@ const capMesh=new THREE.Mesh(new THREE.PlaneGeometry(1,1),capMat);capMesh.render
 function isClosed(geo){const pos=geo.attributes.position,idx=geo.index,key=i=>Math.round(pos.getX(i)*1e3)+','+Math.round(pos.getY(i)*1e3)+','+Math.round(pos.getZ(i)*1e3);const vid=new Map(),id=i=>{const k=key(i);let v=vid.get(k);if(v===undefined){v=vid.size;vid.set(k,v)}return v};
  const n=idx?idx.count:pos.count,get=i=>idx?idx.getX(i):i,E=new Map();for(let t=0;t<n;t+=3){const a=id(get(t)),b=id(get(t+1)),c=id(get(t+2));for(const[u,w]of[[a,b],[b,c],[c,a]]){const k=u<w?u*4194304+w:w*4194304+u;E.set(k,(E.get(k)||0)+1)}}
  let open=0;for(const v of E.values())if(v<2)open++;return open<=Math.max(2,E.size*.03)}
-function buildCap(){capScene.clear();const seen=new Set();for(const it of items){const m=it.mesh;if(seen.has(m)||m===ground)continue;seen.add(m);if(m.userData.closed===undefined){try{m.userData.closed=isClosed(m.geometry)}catch(e){m.userData.closed=false}const sz=new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());m.userData.thick=Math.min(sz.x,sz.y,sz.z)>.006}
+function normalKinds(geo){const pos=geo.attributes.position,idx=geo.index,n=idx?idx.count:pos.count,get=i=>idx?idx.getX(i):i,A=new THREE.Vector3(),B=new THREE.Vector3(),C=new THREE.Vector3(),set=new Set();
+ for(let t=0;t<n&&set.size<=12;t+=3){A.fromBufferAttribute(pos,get(t));B.fromBufferAttribute(pos,get(t+1));C.fromBufferAttribute(pos,get(t+2));B.sub(A);C.sub(A);B.cross(C);if(B.lengthSq()<1e-14)continue;B.normalize();if(B.x<0||(B.x===0&&(B.y<0||(B.y===0&&B.z<0))))B.negate();set.add(Math.round(B.x*8)+','+Math.round(B.y*8)+','+Math.round(B.z*8))}return set.size}
+function classify(m){if(m.userData.closed!==undefined)return;try{m.userData.closed=isClosed(m.geometry)}catch(e){m.userData.closed=false}let k=99;try{k=normalKinds(m.geometry)}catch(e){}m.userData.curvedSheet=!m.userData.closed&&k>8;
+ const sz=new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());m.userData.thick=!m.userData.curvedSheet&&Math.min(sz.x,sz.y,sz.z)>.006;if(m.userData.curvedSheet)m.receiveShadow=false}
+function buildCap(){capScene.clear();const seen=new Set();for(const it of items){const m=it.mesh;if(seen.has(m)||m===ground)continue;seen.add(m);classify(m);
   const mt=Array.isArray(m.material)?m.material[0]:m.material;if(mt&&mt.transparent&&mt.opacity<.9)continue;if(!m.userData.closed&&!m.userData.thick)continue;
   m.updateWorldMatrix(true,false);for(const mat of[stBack,stFront]){const sm=new THREE.Mesh(m.geometry,mat);sm.matrixAutoUpdate=false;sm.matrix.copy(m.matrixWorld);sm.renderOrder=1;capScene.add(sm)}}capScene.add(capMesh)}
 const capPass={enabled:true,needsSwap:false,clear:false,renderToScreen:false,setSize(){},dispose(){},render(rd,wb,rb){if(!S.ui.cut||!S.ui.cut.on||!capScene.children.length)return;const ac=rd.autoClear;rd.autoClear=false;rd.setRenderTarget(rb);rd.clearStencil();rd.render(capScene,cam());rd.autoClear=ac}};
@@ -487,8 +491,8 @@ const G={uCut:{value:0},uPoche:{value:new THREE.Color('#1e1f22')},uMode:{value:1
 const COLLAGE=`gl_FragDepth=gl_FragCoord.z;if(uMode>.5){vec3 cb=diffuseColor.rgb;float csh=1.;
 #if defined(USE_SHADOWMAP)&&NUM_DIR_LIGHT_SHADOWS>0
  DirectionalLightShadow cds=directionalLightShadows[0];
- float craw=getShadow(directionalShadowMap[0],cds.shadowMapSize,1.,cds.shadowBias,cds.shadowRadius,vDirectionalShadowCoord[0]);
- vec3 cfn=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));if(dot(cfn,vViewPosition)<0.)cfn=-cfn;float cnl=dot(cfn,directionalLights[0].direction);if(cnl<.12)craw=0.;
+ float craw=!receiveShadow?1.:getShadow(directionalShadowMap[0],cds.shadowMapSize,1.,cds.shadowBias,cds.shadowRadius,vDirectionalShadowCoord[0]);
+ float cnl=dot(normalize(normal),directionalLights[0].direction);if(cnl<.2)craw=0.;
  csh=mix(1.,smoothstep(.5-uSoftS,.5+uSoftS,craw),step(.001,cds.shadowIntensity));
 #endif
  outgoingLight=mix(cb*uShade,cb,csh)*uExp;if(uCut>.5&&!gl_FrontFacing){outgoingLight=uPoche;gl_FragDepth=min(1.,gl_FragCoord.z+3e-5);}}
@@ -522,14 +526,14 @@ function setModel(obj,name){
  for(const p of [...pplGroup.children])removePerson(p,true);
  model=obj;modelName=name;$('#fname').textContent=name;
  groups=new Map();items=[];let idx=0;
- model.traverse(n=>{if(!n.isMesh)return;n.castShadow=n.receiveShadow=true;n.userData.idx=idx++;
+ model.traverse(n=>{if(!n.isMesh)return;n.castShadow=n.receiveShadow=true;try{if(n.geometry.index||!n.geometry.userData.flat){const g=n.geometry.index?n.geometry.toNonIndexed():n.geometry;g.deleteAttribute('normal');g.computeVertexNormals();g.userData.flat=true;if(g!==n.geometry){n.geometry.dispose();n.geometry=g}}}catch(e){}n.userData.idx=idx++;
   const ms=Array.isArray(n.material)?n.material:[n.material];
   ms.forEach((m,i)=>{const key=(m&&m.name)||n.name||'재질';if(!groups.has(key))groups.set(key,{key,label:key,items:[],color:m&&m.color?'#'+m.color.getHexString():'#cccccc',a:defA()});
    const it={mesh:n,i:Array.isArray(n.material)?i:null,orig:m||new THREE.MeshStandardMaterial(),g:groups.get(key)};groups.get(key).items.push(it);items.push(it)})});
  fitModel();
  const gk='__ground';groups.set(gk,{key:gk,label:'대지 (바닥면)',items:[{mesh:ground,i:null,orig:ground.userData.orig,g:null}],color:'#d9d6cf',a:defA()});
  groups.get(gk).items[0].g=groups.get(gk);items.push(groups.get(gk).items[0]);
- buildIdMats();capScene.clear();S.sel=null;loadSaved();applyAll();buildGroups();updateSel();applyLight();applyLook();applyShot();renderShots();
+ buildIdMats();capScene.clear();{const seen=new Set();for(const it of items){if(it.mesh===ground||seen.has(it.mesh))continue;seen.add(it.mesh);classify(it.mesh)}}S.sel=null;loadSaved();applyAll();buildGroups();updateSel();applyLight();applyLook();applyShot();renderShots();
  {const ca=Math.atan2(camera.position.x-controls.target.x,camera.position.z-controls.target.z)*180/Math.PI;S.light.az=S.ui.sunAz??Math.round(((ca+70)%360+360)%360);$('#tSunAz').value=S.light.az;$('#tShadow').checked=S.ui.shadow;$('#shctl').hidden=!S.ui.shadow;$('#tShK').value=S.ui.shK;lastCut=null;applyLight();syncLens();if(!S.ui.cut)S.ui.cut={on:false,axis:'z',t:.5,flip:false,color:'#1e1f22'};applyCut();ortho=S.ui.view&&S.ui.view!=='persp';$$('#views .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===(S.ui.view||'persp')))}
  restorePeople();mark();
 }
@@ -599,7 +603,7 @@ function applyLightOnly(){applyLight(true)}
 const sunDir=new THREE.Vector3(0,1,0);
 function fitShadow(){const inside=typeof lastCut==='number'&&lastCut<Infinity,c=inside?controls.target.clone():center.clone(),R=inside?Math.min(10,radius):radius*1.15,D=inside?40:radius*3.2;
  sun.target.position.copy(c);sun.position.copy(c).addScaledVector(sunDir,D);const sc=sun.shadow.camera;sc.left=-R;sc.right=R;sc.top=R;sc.bottom=-R;sc.near=.1;sc.far=D+(inside?40:radius*4);sc.updateProjectionMatrix();
- sun.shadow.bias=inside?-.0002:-.0004;sun.shadow.normalBias=inside?.02:.03;sun.target.updateMatrixWorld();sun.updateMatrixWorld()}
+ sun.shadow.bias=-.0005;sun.shadow.normalBias=inside?.05:.09;sun.target.updateMatrixWorld();sun.updateMatrixWorld()}
 function applyLight(){const L=S.light,az=L.az*Math.PI/180,al=L.alt*Math.PI/180,d=new THREE.Vector3(Math.cos(al)*Math.sin(az),Math.sin(al),Math.cos(al)*Math.cos(az));
  sunDir.copy(d);fitShadow();sun.intensity=L.sun;sun.color.set(L.suncol);
  sun.shadow.radius=L.soft;sun.shadow.intensity=L.shadow;hemi.intensity=L.amb;hemi.color.set(L.shcol);scene.environmentIntensity=.12+L.amb*.12;
