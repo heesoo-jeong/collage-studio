@@ -72,6 +72,7 @@ input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-rad
 .load{background:var(--panel);border-radius:12px;padding:16px 20px;min-width:240px;box-shadow:0 10px 30px rgba(0,0,0,.2);pointer-events:auto}
 .bar{height:6px;border-radius:3px;background:var(--line);margin-top:10px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc)}
 .help{position:absolute;left:12px;bottom:10px;color:#fff;font-size:12px;text-shadow:0 1px 2px rgba(0,0,0,.6);pointer-events:none;max-width:calc(100% - 24px)}
+.views{position:absolute;top:10px;left:10px;right:10px;display:flex;flex-wrap:wrap;gap:6px;z-index:2;pointer-events:none}.views .btn{pointer-events:auto;background:color-mix(in srgb,var(--panel) 90%,transparent)}.views .btn[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
 .toast{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:20px;font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
 .toast.on{opacity:1}
 .chk{display:flex;align-items:center;gap:8px;margin:8px 0;min-height:32px;cursor:pointer}
@@ -219,6 +220,7 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
 </aside>
 
 <main class="stage" id="stage">
+ <div class="views" id="views"><button class="btn sm" data-view="persp">투시</button><button class="btn sm" data-view="axo">엑소노</button><button class="btn sm" data-view="top">평면 (위)</button><button class="btn sm" data-view="front">정면</button><button class="btn sm" data-view="back">배면</button><button class="btn sm" data-view="left">좌측면</button><button class="btn sm" data-view="right">우측면</button></div>
  <canvas id="cv" tabindex="0" aria-label="3D 뷰포트"></canvas>
  <div class="over" id="over"><div class="load"><div id="ltxt">고양이 집 모델 불러오는 중…</div><div class="bar"><i id="lbar"></i></div></div></div>
  <div class="help" id="help">드래그 회전 · 우클릭 드래그 이동 · 휠 줌 · 클릭: 객체 하나 선택 · Shift+클릭: 같은 재질 묶음 선택</div>
@@ -252,7 +254,7 @@ const S={tab:'mat',sel:null,
  light:{az:110,alt:40,sun:2.8,suncol:'#fff1de',soft:3,shadow:.9,amb:.6,shcol:'#dfe6f0',ao:false,aoI:.8,exp:1},
  look:{mode:'collage',lineW:0,lineA:.8,lineC:'#2a2b2e',bg:'grad',c1:'#dce3ea',c2:'#f5f3ee',grain:.35,vig:.22,sat:.95,warm:.1,con:1,bri:0,gloss:.35},
  shot:{aspect:'화면',fov:45,vcorr:false},shots:[],
- ppl:{style:'water',fig:null,seed:1},exp:{size:2400},ui:{lines:'white',shadow:false,sunAz:null,shK:.3,cut:{on:false,axis:'z',t:.5,flip:false,color:'#1e1f22'}}};
+ ppl:{style:'water',fig:null,seed:1},exp:{size:2400},ui:{view:'persp',lines:'white',shadow:false,sunAz:null,shK:.3,cut:{on:false,axis:'z',t:.5,flip:false,color:'#1e1f22'}}};
 let modelName='', unitMode='auto', zup=false, dirty=true;
 const mark=()=>{dirty=true};
 
@@ -275,7 +277,7 @@ sun.shadow.bias=-.0004;sun.shadow.normalBias=.025;scene.add(sun,sun.target);
 const root=new THREE.Group();scene.add(root);
 const pplGroup=new THREE.Group();scene.add(pplGroup);
 
-const rt=new THREE.WebGLRenderTarget(2,2,{type:THREE.HalfFloatType,samples:4});
+const rt=new THREE.WebGLRenderTarget(2,2,{type:THREE.HalfFloatType,samples:4,stencilBuffer:true});
 const composer=new EffectComposer(renderer,rt);
 const renderPass=new RenderPass(scene,rcam);
 const gtao=new GTAOPass(scene,rcam,2,2);gtao.updateGtaoMaterial({radius:.5,distanceExponent:1.4,thickness:1.2,scale:1});
@@ -295,10 +297,10 @@ const style=new ShaderPass({uniforms:{tDiffuse:{value:null},tPaper:{value:paperT
 style.uniforms.tPaper.value=paperTex;
 const eN=new THREE.WebGLRenderTarget(2,2,{type:THREE.HalfFloatType});eN.depthTexture=new THREE.DepthTexture(2,2);const eI=new THREE.WebGLRenderTarget(2,2);
 const normalMat=new THREE.MeshNormalMaterial({side:THREE.DoubleSide});let idMats=new Map();
-const edge=new ShaderPass({uniforms:{tDiffuse:{value:null},tN:{value:null},tD:{value:null},tI:{value:null},uRes:{value:new THREE.Vector2(1,1)},uW:{value:1},uA:{value:.8},uCol:{value:new THREE.Color('#2a2b2e')},cn:{value:.1},cf:{value:100}},
+const edge=new ShaderPass({uniforms:{tDiffuse:{value:null},tN:{value:null},tD:{value:null},tI:{value:null},uRes:{value:new THREE.Vector2(1,1)},uW:{value:1},uA:{value:.8},uCol:{value:new THREE.Color('#2a2b2e')},cn:{value:.1},cf:{value:100},uOrtho:{value:0}},
  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
- fragmentShader:`uniform sampler2D tDiffuse,tN,tD,tI;uniform vec2 uRes;uniform float uW,uA,cn,cf;uniform vec3 uCol;varying vec2 vUv;
- float lz(vec2 u){float d=texture2D(tD,u).r;return cn*cf/(cf-d*(cf-cn));}
+ fragmentShader:`uniform sampler2D tDiffuse,tN,tD,tI;uniform vec2 uRes;uniform float uW,uA,cn,cf,uOrtho;uniform vec3 uCol;varying vec2 vUv;
+ float lz(vec2 u){float d=texture2D(tD,u).r;return uOrtho>.5?cn+d*(cf-cn)+1000.:cn*cf/(cf-d*(cf-cn));}
  float ed(vec2 o,vec3 n0,float d0,vec3 i0){vec2 u=vUv+o;vec3 n=texture2D(tN,u).rgb*2.-1.;float d=lz(u);vec3 i=texture2D(tI,u).rgb;
   bool p0=i0.r>.99&&i0.g<.01&&i0.b>.99,p1=i.r>.99&&i.g<.01&&i.b>.99;if(p0&&p1)return 0.;if(p0!=p1)return 1.;
   float e=step(.04,1.-dot(n0,n));e=max(e,step(.02,abs(d-d0)/min(d,d0)));e=max(e,step(.002,length(i-i0)));return e;}
@@ -309,14 +311,27 @@ edge.uniforms.tN.value=eN.texture;edge.uniforms.tD.value=eN.depthTexture;edge.un
 edge.setSize=(w,h)=>{eN.setSize(w,h);eI.setSize(w,h);edge.uniforms.uRes.value.set(w,h);edge.uniforms.uW.value=1};
 {const er=edge.render.bind(edge);const cc=new THREE.Color();edge.render=(rd,wb,rb,dt,mk)=>{const bg=scene.background,pv=pplGroup.visible,au=rd.shadowMap.autoUpdate;rd.getClearColor(cc);const ca=rd.getClearAlpha();
  scene.background=null;pplGroup.visible=false;rd.shadowMap.autoUpdate=false;rd.setClearColor(0,0);
- scene.overrideMaterial=normalMat;rd.setRenderTarget(eN);rd.clear();rd.render(scene,rcam);scene.overrideMaterial=null;
+ scene.overrideMaterial=normalMat;rd.setRenderTarget(eN);rd.clear();rd.render(scene,cam());scene.overrideMaterial=null;
  const keep=[];for(const [mesh,m] of idMats){keep.push([mesh,mesh.material]);mesh.material=m}
- rd.setRenderTarget(eI);rd.clear();rd.render(scene,rcam);for(let k=keep.length-1;k>=0;k--)keep[k][0].material=keep[k][1];
- rd.setRenderTarget(null);scene.background=bg;pplGroup.visible=pv;rd.shadowMap.autoUpdate=au;rd.setClearColor(cc,ca);edge.uniforms.cn.value=rcam.near;edge.uniforms.cf.value=rcam.far;er(rd,wb,rb,dt,mk)}}
+ rd.setRenderTarget(eI);rd.clear();rd.render(scene,cam());for(let k=keep.length-1;k>=0;k--)keep[k][0].material=keep[k][1];
+ rd.setRenderTarget(null);scene.background=bg;pplGroup.visible=pv;rd.shadowMap.autoUpdate=au;rd.setClearColor(cc,ca);edge.uniforms.cn.value=cam().near;edge.uniforms.cf.value=cam().far;edge.uniforms.uOrtho.value=ortho?1:0;er(rd,wb,rb,dt,mk)}}
 function buildIdMats(){idMats.forEach(m=>m.dispose());idMats=new Map();let i=0;const seen=new Set();for(const it of items){if(seen.has(it.mesh))continue;seen.add(it.mesh);i++;const c=new THREE.Color((i*97%256)/255,(i*57%256)/255,(i*31%256)/255);idMats.set(it.mesh,new THREE.ShaderMaterial({uniforms:{uC:{value:c}},side:THREE.DoubleSide,clipping:true,vertexShader:ID_VS,fragmentShader:ID_FS}))}}
 const ID_VS='#include <common>\n#include <clipping_planes_pars_vertex>\nvoid main(){\n#include <begin_vertex>\n#include <project_vertex>\n#include <clipping_planes_vertex>\n}',ID_FS='uniform vec3 uC;\n#include <clipping_planes_pars_fragment>\nvoid main(){\n#include <clipping_planes_fragment>\ngl_FragColor=vec4(gl_FrontFacing?uC:vec3(1.,0.,1.),1.);}';
 {const r0=gtao.render.bind(gtao);gtao.render=(...a)=>{const v=pplGroup.visible;pplGroup.visible=false;try{r0(...a)}finally{pplGroup.visible=v}}}
-composer.addPass(renderPass);composer.addPass(gtao);composer.addPass(edge);composer.addPass(outline);composer.addPass(new OutputPass());composer.addPass(style);
+const ocam=new THREE.OrthographicCamera(-1,1,1,-1,-1000,1000);var ortho=false;const cam=()=>ortho?ocam:rcam;
+/* 단면 뚜껑: 닫힌 덩어리의 잘린 자리를 자르는 면 위치에 평평한 한 장으로 덮음 (스텐실) */
+const capScene=new THREE.Scene();
+const stOps=op=>({colorWrite:false,depthWrite:false,depthTest:false,stencilWrite:true,stencilFunc:THREE.AlwaysStencilFunc,stencilFail:op,stencilZFail:op,stencilZPass:op});
+const stBack=new THREE.MeshBasicMaterial({side:THREE.BackSide,...stOps(THREE.IncrementWrapStencilOp)}),stFront=new THREE.MeshBasicMaterial({side:THREE.FrontSide,...stOps(THREE.DecrementWrapStencilOp)});
+const capMat=new THREE.MeshBasicMaterial({color:'#1e1f22',side:THREE.DoubleSide,stencilWrite:true,stencilRef:0,stencilFunc:THREE.NotEqualStencilFunc,stencilFail:THREE.ReplaceStencilOp,stencilZFail:THREE.ReplaceStencilOp,stencilZPass:THREE.ReplaceStencilOp});
+const capMesh=new THREE.Mesh(new THREE.PlaneGeometry(1,1),capMat);capMesh.renderOrder=2;
+function isClosed(geo){const pos=geo.attributes.position,idx=geo.index,key=i=>Math.round(pos.getX(i)*1e4)+','+Math.round(pos.getY(i)*1e4)+','+Math.round(pos.getZ(i)*1e4);const vid=new Map(),id=i=>{const k=key(i);let v=vid.get(k);if(v===undefined){v=vid.size;vid.set(k,v)}return v};
+ const n=idx?idx.count:pos.count,get=i=>idx?idx.getX(i):i,E=new Map();for(let t=0;t<n;t+=3){const a=id(get(t)),b=id(get(t+1)),c=id(get(t+2));for(const[u,w]of[[a,b],[b,c],[c,a]]){const k=u<w?u*4194304+w:w*4194304+u;E.set(k,(E.get(k)||0)+1)}}
+ for(const v of E.values())if(v<2)return false;return true}
+function buildCap(){capScene.clear();const seen=new Set();for(const it of items){const m=it.mesh;if(seen.has(m)||m===ground)continue;seen.add(m);if(m.userData.closed===undefined){try{m.userData.closed=isClosed(m.geometry)}catch(e){m.userData.closed=false}}if(!m.userData.closed)continue;
+  m.updateWorldMatrix(true,false);for(const mat of[stBack,stFront]){const sm=new THREE.Mesh(m.geometry,mat);sm.matrixAutoUpdate=false;sm.matrix.copy(m.matrixWorld);sm.renderOrder=1;capScene.add(sm)}}capScene.add(capMesh)}
+const capPass={enabled:true,needsSwap:false,clear:false,renderToScreen:false,setSize(){},dispose(){},render(rd,wb,rb){if(!S.ui.cut||!S.ui.cut.on||!capScene.children.length)return;const ac=rd.autoClear;rd.autoClear=false;rd.setRenderTarget(rb);rd.clearStencil();rd.render(capScene,cam());rd.autoClear=ac}};
+composer.addPass(renderPass);composer.addPass(capPass);composer.addPass(gtao);composer.addPass(edge);composer.addPass(outline);composer.addPass(new OutputPass());composer.addPass(style);
 
 /* ---------- 절차적 재질 텍스처 ---------- */
 const cvs=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
@@ -512,8 +527,8 @@ function setModel(obj,name){
  fitModel();
  const gk='__ground';groups.set(gk,{key:gk,label:'대지 (바닥면)',items:[{mesh:ground,i:null,orig:ground.userData.orig,g:null}],color:'#d9d6cf',a:defA()});
  groups.get(gk).items[0].g=groups.get(gk);items.push(groups.get(gk).items[0]);
- buildIdMats();S.sel=null;loadSaved();applyAll();buildGroups();updateSel();applyLight();applyLook();applyShot();renderShots();
- {const ca=Math.atan2(camera.position.x-controls.target.x,camera.position.z-controls.target.z)*180/Math.PI;S.light.az=S.ui.sunAz??Math.round(((ca+70)%360+360)%360);$('#tSunAz').value=S.light.az;$('#tShadow').checked=S.ui.shadow;$('#shctl').hidden=!S.ui.shadow;$('#tShK').value=S.ui.shK;lastCut=null;applyLight();syncLens();if(!S.ui.cut)S.ui.cut={on:false,axis:'z',t:.5,flip:false,color:'#1e1f22'};applyCut()}
+ buildIdMats();capScene.clear();S.sel=null;loadSaved();applyAll();buildGroups();updateSel();applyLight();applyLook();applyShot();renderShots();
+ {const ca=Math.atan2(camera.position.x-controls.target.x,camera.position.z-controls.target.z)*180/Math.PI;S.light.az=S.ui.sunAz??Math.round(((ca+70)%360+360)%360);$('#tSunAz').value=S.light.az;$('#tShadow').checked=S.ui.shadow;$('#shctl').hidden=!S.ui.shadow;$('#tShK').value=S.ui.shK;lastCut=null;applyLight();syncLens();if(!S.ui.cut)S.ui.cut={on:false,axis:'z',t:.5,flip:false,color:'#1e1f22'};applyCut();ortho=S.ui.view&&S.ui.view!=='persp';$$('#views .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===(S.ui.view||'persp')))}
  restorePeople();mark();
 }
 function fitModel(){lastCut=null;if(items)items.forEach(i=>{if(i.mesh)delete i.mesh.userData.minY});model.rotation.set(zup?-Math.PI/2:0,0,0);model.scale.setScalar(1);model.position.set(0,0,0);model.updateMatrixWorld(true);
@@ -633,7 +648,9 @@ const tmpV=new THREE.Vector3();
 function syncCam(){rcam.position.copy(camera.position);rcam.quaternion.copy(camera.quaternion);rcam.fov=camera.fov;rcam.aspect=camera.aspect;rcam.near=camera.near;rcam.far=camera.far;rcam.clearViewOffset();
  if(S.shot.vcorr){const t=controls.target,p=camera.position;if(Math.hypot(t.x-p.x,t.z-p.z)>1e-3){rcam.lookAt(t.x,p.y,t.z);rcam.updateMatrixWorld();rcam.updateProjectionMatrix();
   const v=tmpV.copy(t).project(rcam);const H=1000,W=H*rcam.aspect;rcam.setViewOffset(W,H,0,-v.y*H/2,W,H)}}
- rcam.updateProjectionMatrix();rcam.updateMatrixWorld()}
+ rcam.updateProjectionMatrix();rcam.updateMatrixWorld();
+ if(ortho){const h=camera.position.distanceTo(controls.target)*2*Math.tan(camera.fov*Math.PI/360),w=h*camera.aspect;ocam.position.copy(camera.position);ocam.quaternion.copy(camera.quaternion);ocam.left=-w/2;ocam.right=w/2;ocam.top=h/2;ocam.bottom=-h/2;ocam.near=-radius*6;ocam.far=radius*12;ocam.updateProjectionMatrix();ocam.updateMatrixWorld()}
+ renderPass.camera=cam();outline.renderCamera=cam()}
 function homeView(apply=true){if(!apply)return;camera.position.set(radius*1.05,hgt*.55+radius*.45,radius*1.25);controls.target.set(0,hgt*.35,0);controls.update();mark()}
 $('#home').onclick=()=>homeView();
 $('#eye').onclick=()=>{const t=controls.target,p=camera.position;p.y=1.6;t.y=1.6;S.shot.vcorr=true;syncAll();controls.update();save();mark()};
@@ -739,7 +756,8 @@ function applyCut(){const c=S.ui.cut;G.uCut.value=c.on?1:0;G.uPoche.value.set(c.
  $$('#cutAx .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===c.axis));$$('[data-pc]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pc===c.color));
  if(!c.on||!model||modelBox.isEmpty()){renderer.clippingPlanes=[];mark();return}
  const ax=c.axis,lo=modelBox.min[ax],hi=modelBox.max[ax],v=lo+(hi-lo)*c.t,n=new THREE.Vector3();n[ax]=ax==='y'?(c.flip?1:-1):(c.flip?1:-1);
- cutPlane.normal.copy(n);cutPlane.constant=-n[ax]*v;renderer.clippingPlanes=[cutPlane];$('#cutTo').textContent=(v-(ax==='y'?0:modelBox.min[ax])).toFixed(2)+'m';mark()}
+ cutPlane.normal.copy(n);cutPlane.constant=-n[ax]*v;renderer.clippingPlanes=[cutPlane];capMat.color.set(c.color);if(!capScene.children.length)buildCap();
+ {const S2=radius*12;capMesh.scale.set(S2,S2,1);const pt=n.clone().multiplyScalar(-cutPlane.constant).addScaledVector(n,.0005);capMesh.position.copy(pt);capMesh.lookAt(pt.clone().add(n));capMesh.updateMatrixWorld()}$('#cutTo').textContent=(v-(ax==='y'?0:modelBox.min[ax])).toFixed(2)+'m';mark()}
 const cutVisible=h=>!(S.ui.cut.on&&cutPlane.distanceToPoint(h.point)<0);
 $('#cutOn').onchange=e=>{S.ui.cut.on=e.target.checked;if(S.ui.cut.on&&S.ui.cut.axis==='y'&&S.ui.cut.t===.5)S.ui.cut.t=Math.min(1,Math.max(0,(1.2-modelBox.min.y)/(modelBox.max.y-modelBox.min.y)));applyCut();save()};
 $$('#cutAx .btn').forEach(b=>b.onclick=()=>{const c=S.ui.cut;c.axis=b.dataset.v;c.t=c.axis==='y'?Math.min(1,Math.max(0,(1.2-modelBox.min.y)/(modelBox.max.y-modelBox.min.y))):.5;c.flip=false;applyCut();save()});
@@ -748,8 +766,13 @@ $('#cutFlip').onclick=()=>{S.ui.cut.flip=!S.ui.cut.flip;applyCut();save()};
 $('#cutCol').oninput=e=>{S.ui.cut.color=e.target.value;applyCut();save()};
 $$('[data-pc]').forEach(b=>b.onclick=()=>{S.ui.cut.color=b.dataset.pc;applyCut();save()});
 $('#cutPlan').onclick=()=>{const c=modelBox.getCenter(new THREE.Vector3()),sz=modelBox.getSize(new THREE.Vector3());if(S.ui.cut.axis!=='y'){S.ui.cut.axis='y';S.ui.cut.t=Math.min(1,Math.max(0,(1.2-modelBox.min.y)/(sz.y)));S.ui.cut.flip=false;applyCut()}
- camera.position.set(c.x+.001,modelBox.max.y+Math.max(sz.x,sz.z)*1.3,c.z+.01);controls.target.set(c.x,modelBox.min.y,c.z);S.shot.vcorr=false;controls.update();save();mark()};
-function setRay(e){const r=cv.getBoundingClientRect();ndc.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);syncCam();ray.setFromCamera(ndc,rcam)}
+ setView('top')};
+/* ---------- 보기: 투시 / 엑소노 / 평면 / 입면 ---------- */
+const VIEWS={top:[0,1,.0001],front:[0,0,1],back:[0,0,-1],left:[-1,0,0],right:[1,0,0],axo:[1,1,1]};
+function setView(v){S.ui.view=v;if(v==='persp'){ortho=false}else{ortho=true;const c=modelBox.isEmpty()?center.clone():modelBox.getCenter(new THREE.Vector3()),d=new THREE.Vector3(...VIEWS[v]).normalize();camera.position.copy(c).addScaledVector(d,radius*2.2);controls.target.copy(c);S.shot.vcorr=false;$('#vcorr').checked=false;controls.update()}
+ $$('#views .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===v));lastCut=null;updateCasters();save();mark()}
+$$('#views .btn').forEach(b=>b.onclick=()=>setView(b.dataset.view));
+function setRay(e){const r=cv.getBoundingClientRect();ndc.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);syncCam();ray.setFromCamera(ndc,cam())}
 function hitSurface(e){setRay(e);const hs=ray.intersectObjects(model?[model,ground]:[ground],true).filter(cutVisible);for(const h of hs){if(!h.face)continue;const n=h.face.normal.clone().transformDirection(h.object.matrixWorld);if(Math.abs(n.y)>.6)return h}return null}
 let down=null,drag=null;
 cv.addEventListener('pointerdown',e=>{cv.focus();down={x:e.clientX,y:e.clientY};if(S.tab==='ppl'&&e.button===0){setRay(e);const h=ray.intersectObjects(pplGroup.children,false)[0];if(h){selectPerson(h.object);drag=h.object;controls.enabled=false;cv.setPointerCapture(e.pointerId)}}});
