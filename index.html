@@ -59,6 +59,14 @@ h2:first-child{margin-top:2px}
 input[type=range]{width:100%;accent-color:var(--acc);height:28px}
 input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-radius:8px;padding:2px;background:var(--panel)}
 .seg{display:flex;flex-wrap:wrap;gap:6px}
+.gcomps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.gcomp{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:7px;cursor:pointer;text-align:left;font:inherit;color:inherit}
+.gcomp[aria-pressed=true]{border-color:var(--acc);background:var(--accbg)}
+.gcomp .ch{display:flex;height:10px;border-radius:3px;overflow:hidden;margin-bottom:6px}.gcomp .ch i{flex:1}
+.gcomp b{font-size:12.5px;font-weight:600;display:block}.gcomp small{font-size:11px;color:var(--mute)}
+.gplist{font-size:12.5px}.gplist div{display:grid;grid-template-columns:12px 1fr 38px 104px;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}
+.gplist .d{width:10px;height:10px;border-radius:50%}.gplist .hh{color:var(--mute);font-size:11.5px;text-align:right}
+.gplist .bl{display:grid;grid-template-columns:repeat(12,1fr);gap:2px}.gplist .bl i{height:7px;border-radius:2px;background:var(--line)}
 .seg .btn[aria-pressed=true]{background:var(--accbg);border-color:var(--acc);color:var(--acc);font-weight:600}
 .box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:12px;background:var(--soft)}
 .box b{font-weight:600}
@@ -120,6 +128,7 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
   <button class="tab" role="tab" data-t="mat" aria-selected="true">재질</button>
   <button class="tab" role="tab" data-t="light" aria-selected="false" hidden>빛</button>
   <button class="tab" role="tab" data-t="ppl" aria-selected="false">사람·나무</button>
+  <button class="tab" role="tab" data-t="garden" aria-selected="false">정원</button>
   <button class="tab" role="tab" data-t="look" aria-selected="false" hidden>분위기</button>
   <button class="tab" role="tab" data-t="shot" aria-selected="false" hidden>샷·저장</button>
  </div>
@@ -183,6 +192,23 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
     <div class="seg"><button class="btn sm" id="pflip">좌우 반전</button><button class="btn sm" id="pdel">삭제</button></div>
    </div>
   </div>
+ </section>
+
+ <section class="pane" id="p-garden">
+  <h2>화단 그리기</h2>
+  <p class="hint">구성을 고른 뒤, 모델의 바닥이나 윗면(옥상·테라스·대지)에서 드래그해 영역을 둘러 그리면 그 면 위에 식물이 바로 심어져요. 그리기를 끄면 화면을 돌릴 수 있어요.</p>
+  <div class="seg"><button class="btn sm" id="gDraw" aria-pressed="true">✏️ 화단 그리기</button><button class="btn sm" id="gUndo">마지막 화단 지우기</button><button class="btn sm" id="gClear">모두 지우기</button></div>
+  <h2>식재 구성</h2>
+  <div class="gcomps" id="gcomps"></div>
+  <h2>계절</h2>
+  <div class="ctl"><label for="gMonth">달</label><input type="range" id="gMonth" min="0" max="11.99" step=".01"><output id="gMonthO"></output></div>
+  <div class="seg"><button class="btn sm" id="gPlay">▶ 계절 재생</button><button class="btn sm" id="gReroll">같은 구성으로 다시 심기</button></div>
+  <h2>표현</h2>
+  <label class="chk"><input type="checkbox" id="gWind"> 바람에 살랑이기 (계속 다시 그려서 조금 느려져요)</label>
+  <label class="chk"><input type="checkbox" id="gLine"> 식물 외곽에도 선 긋기</label>
+  <p class="hint" id="gInfo"></p>
+  <h2>이 구성의 식물</h2>
+  <div class="gplist" id="gplants"></div>
  </section>
 
  <section class="pane" id="p-look" hidden>
@@ -252,6 +278,7 @@ import {OutlinePass} from 'three/addons/postprocessing/OutlinePass.js';
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {createGarden} from './garden.js';
 {
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -307,11 +334,12 @@ const style=new ShaderPass({uniforms:{tDiffuse:{value:null},tPaper:{value:paperT
 style.uniforms.tPaper.value=paperTex;
 const eN=new THREE.WebGLRenderTarget(2,2,{type:THREE.HalfFloatType});eN.depthTexture=new THREE.DepthTexture(2,2);const eI=new THREE.WebGLRenderTarget(2,2);
 const normalMat=new THREE.MeshNormalMaterial({side:THREE.DoubleSide});let idMats=new Map();
-const edge=new ShaderPass({uniforms:{tDiffuse:{value:null},tN:{value:null},tD:{value:null},tI:{value:null},uRes:{value:new THREE.Vector2(1,1)},uW:{value:1},uA:{value:.8},uCol:{value:new THREE.Color('#2a2b2e')},cn:{value:.1},cf:{value:100},uOrtho:{value:0},uSil:{value:0},uSilW:{value:2}},
+const edge=new ShaderPass({uniforms:{tDiffuse:{value:null},tN:{value:null},tD:{value:null},tI:{value:null},uRes:{value:new THREE.Vector2(1,1)},uW:{value:1},uA:{value:.8},uCol:{value:new THREE.Color('#2a2b2e')},cn:{value:.1},cf:{value:100},uOrtho:{value:0},uSil:{value:0},uSilW:{value:2},uGL:{value:0}},
  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
- fragmentShader:`uniform sampler2D tDiffuse,tN,tD,tI;uniform vec2 uRes;uniform float uW,uA,cn,cf,uOrtho,uSil,uSilW;uniform vec3 uCol;varying vec2 vUv;
+ fragmentShader:`uniform sampler2D tDiffuse,tN,tD,tI;uniform vec2 uRes;uniform float uW,uA,cn,cf,uOrtho,uSil,uSilW,uGL;uniform vec3 uCol;varying vec2 vUv;
  float lz(vec2 u){float d=texture2D(tD,u).r;return uOrtho>.5?cn+d*(cf-cn)+1000.:cn*cf/(cf-d*(cf-cn));}
  float ed(vec2 b,vec2 o,vec3 n0,float d0,vec3 i0){vec2 u=b+o;vec3 n=texture2D(tN,u).rgb*2.-1.;float d=lz(u);vec3 i=texture2D(tI,u).rgb;if(uSil>.5)return step(.5,abs(texture2D(tI,u).a-texture2D(tI,b).a));
+  bool g0=i0.r<.01&&i0.g>.99&&i0.b>.99,g1=i.r<.01&&i.g>.99&&i.b>.99;if(g0||g1)return (g0!=g1)?uGL:0.;
   bool p0=i0.r>.99&&i0.g<.01&&i0.b>.99,p1=i.r>.99&&i.g<.01&&i.b>.99;if(p0&&p1)return 0.;if(p0!=p1)return 1.;
   float e=step(.04,1.-dot(n0,n));e=max(e,step(.02,abs(d-d0)/min(d,d0)));e=max(e,step(.002,length(i-i0)));return e;}
  float es(vec2 b,vec2 px){vec3 n0=texture2D(tN,b).rgb*2.-1.;float d0=lz(b);vec3 i0=texture2D(tI,b).rgb;vec2 h=px*(uSil>.5?1.1:.5);return max(max(ed(b,vec2(h.x,0.),n0,d0,i0),ed(b,vec2(-h.x,0.),n0,d0,i0)),max(ed(b,vec2(0.,h.y),n0,d0,i0),ed(b,vec2(0.,-h.y),n0,d0,i0)));}
@@ -328,7 +356,7 @@ edge.setSize=(w,h)=>{eN.setSize(w*2,h*2);eI.setSize(w*2,h*2);edge.uniforms.uRes.
 {const er=edge.render.bind(edge);const cc=new THREE.Color();edge.render=(rd,wb,rb,dt,mk)=>{const bg=scene.background,pv=pplGroup.visible,au=rd.shadowMap.autoUpdate;rd.getClearColor(cc);const ca=rd.getClearAlpha();
  scene.background=null;pplGroup.visible=false;rd.shadowMap.autoUpdate=false;rd.setClearColor(0,0);
  scene.overrideMaterial=normalMat;rd.setRenderTarget(eN);rd.clear();rd.render(scene,cam());scene.overrideMaterial=null;
- const keep=[];for(const [mesh,m] of idMats){keep.push([mesh,mesh.material]);mesh.material=m}
+ const keep=[];for(const [mesh,m] of idMats){keep.push([mesh,mesh.material]);mesh.material=m}for(const mesh of garden.meshes()){keep.push([mesh,mesh.material]);mesh.material=gardenIdMat}
  const gv=ground&&ground.visible;if(ground&&edge.uniforms.uSil.value>.5)ground.visible=false;rd.setRenderTarget(eI);rd.clear();rd.render(scene,cam());if(ground)ground.visible=gv;for(let k=keep.length-1;k>=0;k--)keep[k][0].material=keep[k][1];
  rd.setRenderTarget(null);scene.background=bg;pplGroup.visible=pv;rd.shadowMap.autoUpdate=au;rd.setClearColor(cc,ca);edge.uniforms.cn.value=cam().near;edge.uniforms.cf.value=cam().far;edge.uniforms.uOrtho.value=ortho?1:0;er(rd,wb,rb,dt,mk)}}
 function buildIdMats(){idMats.forEach(m=>m.dispose());idMats=new Map();let i=0;const seen=new Set();for(const it of items){if(seen.has(it.mesh))continue;seen.add(it.mesh);i++;const c=new THREE.Color((i*97%256)/255,(i*57%256)/255,(i*31%256)/255);idMats.set(it.mesh,new THREE.ShaderMaterial({uniforms:{uC:{value:c}},side:THREE.DoubleSide,clipping:true,vertexShader:ID_VS,fragmentShader:ID_FS}))}}
@@ -519,6 +547,9 @@ const COLLAGE=`gl_FragDepth=gl_FragCoord.z;if(uMode>.5){vec3 cb=diffuseColor.rgb
  outgoingLight=cb*sTone*uExp;if(uCut>.5&&!gl_FrontFacing){outgoingLight=uPoche;gl_FragDepth=min(1.,gl_FragCoord.z+3e-5);}}
 #include <opaque_fragment>`;
 function collagePatch(sh){Object.assign(sh.uniforms,G);sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uMode,uExp,uSoftS,uCut,uGrain;uniform sampler2D uGrainT;uniform vec3 uShade,uLit,uPoche;').replace('#include <opaque_fragment>',COLLAGE)}
+/* ---------- 정원: 면 위에 그린 영역에 식물을 심는다 (garden.js) ---------- */
+const garden=createGarden({extraPatch:collagePatch});scene.add(garden.group);
+const gardenIdMat=new THREE.ShaderMaterial({uniforms:{uC:{value:new THREE.Color(0,1,1)}},side:THREE.DoubleSide,clipping:true,vertexShader:'#include <common>\n#include <clipping_planes_pars_vertex>\nvoid main(){\n#include <begin_vertex>\n#include <project_vertex>\n#include <clipping_planes_vertex>\n}',fragmentShader:'uniform vec3 uC;\n#include <clipping_planes_pars_fragment>\nvoid main(){\n#include <clipping_planes_fragment>\ngl_FragColor=vec4(uC,1.);}'});
 /* ---------- 삼평면 매핑 재질: UV 없이 실제 크기로 패턴을 붙임 ---------- */
 const matCache=new Map(), allMats=new Set();
 function triMat(it,a){const key=`${it.id}|${a.tint}|${a.scale}|${a.rot}`;if(matCache.has(key))return matCache.get(key);
@@ -826,7 +857,7 @@ $('#noGround').onchange=e=>{S.ui.noGround=e.target.checked;syncSky();save();mark
 function restoreUi(){const ca=Math.atan2(camera.position.x-controls.target.x,camera.position.z-controls.target.z)*180/Math.PI;S.light.az=S.ui.sunAz??Math.round(((ca+70)%360+360)%360);$('#tSunAz').value=S.light.az;$('#tShadow').checked=S.ui.shadow;$('#shctl').hidden=!S.ui.shadow;$('#tShK').value=S.ui.shK;lastCut=null;applyLight();syncLens();if(!S.ui.cut)S.ui.cut={on:false,axis:'z',t:.5,flip:false,color:'#1e1f22'};applyCut();ortho=S.ui.view&&S.ui.view!=='persp';$$('#views .btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===(S.ui.view||'persp')))}
 /* ---------- 장면 저장: 카메라·뷰·렌즈·선·그림자·단면·하늘·재질·사람까지 한 번에 ---------- */
 function sceneSnap(){const ov={};items.forEach(it=>{if(it.mesh.userData.ov)ov[it.mesh.userData.idx]=it.mesh.userData.ov});
- return JSON.parse(JSON.stringify({a:Object.fromEntries([...groups.values()].map(g=>[g.key,g.a])),ov,ui:S.ui,shot:S.shot,cam:{p:camera.position.toArray(),t:controls.target.toArray()},people:pplGroup.children.map(p=>({...p.userData.spec,pos:p.position.toArray()}))}))}
+ return JSON.parse(JSON.stringify({a:Object.fromEntries([...groups.values()].map(g=>[g.key,g.a])),ov,ui:S.ui,shot:S.shot,cam:{p:camera.position.toArray(),t:controls.target.toArray()},people:pplGroup.children.map(p=>({...p.userData.spec,pos:p.position.toArray()})),garden:{beds:garden.serialize(),month:garden.month}}))}
 function sceneThumb(){composer.render();const c=cvs(160,Math.round(160*cv.height/cv.width));c.getContext('2d').drawImage(cv,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.7)}
 function applyScene(sc){const d=JSON.parse(JSON.stringify(sc.d));
  for(const g of groups.values())if(d.a&&d.a[g.key]&&libById(d.a[g.key].mat))g.a={...defA(),...d.a[g.key]};
@@ -835,6 +866,7 @@ function applyScene(sc){const d=JSON.parse(JSON.stringify(sc.d));
  camera.position.fromArray(d.cam.p);controls.target.fromArray(d.cam.t);controls.update();
  applyAll();buildGroups();updateSel();applyLook();applyShot();restoreUi();
  [...pplGroup.children].forEach(p=>removePerson(p,true));(d.people||[]).forEach(s=>{try{pplGroup.add(makePerson(s))}catch(e){}});
+ if(d.garden){garden.restore(d.garden.beds);garden.setMonth(d.garden.month??GS.month);GS.month=garden.month;syncGardenUi()}
  save();mark();toast(sc.n+' 불러옴')}
 function renderScenes(){const el=$('#scenes');if(!el)return;el.innerHTML=`<button class="btn sm" id="scAdd">＋ 장면 저장</button>`+(S.scenes||[]).map((s,i)=>`<div class="scn" data-i="${i}" title="클릭: 불러오기 · 더블클릭: 이름 바꾸기"><img src="${s.img}" alt=""><span>${esc(s.n)}</span><b class="x" data-i="${i}">×</b></div>`).join('');
  $('#scAdd').onclick=()=>{S.scenes=S.scenes||[];S.scenes.push({n:'장면 '+(S.scenes.length+1),img:sceneThumb(),d:sceneSnap()});renderScenes();save();toast('장면을 저장했어요')};
@@ -910,21 +942,65 @@ $('#auto').onclick=()=>{let n=0;for(const g of groups.values()){const it=autoPic
 $('#allwhite').onclick=()=>{for(const g of groups.values())g.a=/glass|유리/i.test(g.key)?{...defA(),mat:'glass'}:{...defA(),mat:'paint',tint:'#ffffff'};items.forEach(i=>delete i.mesh.userData.ov);applyAll();buildGroups();updateSel();save()};
 $('#allorig').onclick=()=>{for(const g of groups.values())g.a=defA();items.forEach(i=>delete i.mesh.userData.ov);applyAll();buildGroups();updateSel();save()};
 
+/* ---------- 정원 탭 ---------- */
+const GS={comp:'starry',month:5.5,wind:false,line:false,draw:true,play:false};
+const gMonthLabel=v=>{const mi=Math.floor(v),f=v-mi;return `${mi+1}월 ${f<.34?'초':f<.67?'중순':'하순'}`};
+const gChips=c=>Object.keys(c.mix).sort((a,b)=>c.mix[b]-c.mix[a]).slice(0,9).map(k=>{const sp=garden.SP[k];return `<i style="background:${sp.type==='grass'&&sp.head==='plume'?sp.fall:sp.fl}"></i>`}).join('');
+function renderGarden(){
+ $('#gcomps').innerHTML=garden.COMPS.map(c=>`<button class="gcomp" data-c="${c.id}" aria-pressed="${c.id===GS.comp}"><div class="ch">${gChips(c)}</div><b>${esc(c.ko)}</b><small>${Object.keys(c.mix).length}종</small></button>`).join('');
+ $$('#gcomps .gcomp').forEach(b=>b.onclick=()=>{GS.comp=b.dataset.c;if(!GS.draw){GS.draw=true;syncGardenUi()}else renderGarden();save()});
+ const c=garden.COMPS.find(x=>x.id===GS.comp);
+ $('#gplants').innerHTML=Object.keys(c.mix).map(k=>{const s=garden.SP[k],[b,e]=s.bloom;return `<div><span class="d" style="background:${s.head==='none'?s.leaf:s.fl}"></span><span>${esc(s.ko)}</span><span class="hh">${s.h.toFixed(1)}m</span><span class="bl">${Array.from({length:12},(_,i)=>`<i style="${i+1>=b&&i+1<=e&&s.head!=='none'?'background:'+s.fl:''}"></i>`).join('')}</span></div>`}).join('');
+ gInfo()}
+function gInfo(){$('#gInfo').textContent=garden.beds.length?`화단 ${garden.beds.length}개 · 식물 ${garden.plantCount.toLocaleString()}주`:'아직 그린 화단이 없어요.'}
+function syncGardenMonth(){$('#gMonth').value=GS.month;$('#gMonthO').textContent=gMonthLabel(GS.month)}
+function gHelp(){if(S.tab==='garden')$('#help').textContent=GS.draw?'바닥·윗면에서 드래그해 화단 그리기 · 우클릭 드래그 이동 · 휠 줌':'드래그 회전 · 우클릭 드래그 이동 · 휠 줌'}
+function syncGardenUi(){syncGardenMonth();$('#gWind').checked=GS.wind;$('#gLine').checked=GS.line;$('#gDraw').setAttribute('aria-pressed',GS.draw);$('#gPlay').textContent=GS.play?'❚❚ 멈추기':'▶ 계절 재생';
+ garden.setWind(GS.wind);edge.uniforms.uGL.value=GS.line?1:0;cv.style.cursor=S.tab==='garden'&&GS.draw?'crosshair':'';renderGarden();gHelp()}
+function restoreGarden(g){g=g||{};Object.assign(GS,{comp:g.comp||GS.comp,month:g.month??GS.month,wind:!!g.wind,line:!!g.line,play:false});
+ if(!garden.COMPS.find(c=>c.id===GS.comp))GS.comp='starry';garden.restore(g.beds||[]);garden.setMonth(GS.month);syncGardenUi();mark()}
+$('#gMonth').oninput=e=>{GS.month=+e.target.value;garden.setMonth(GS.month);syncGardenMonth();mark();save()};
+$('#gPlay').onclick=()=>{GS.play=!GS.play;syncGardenUi();if(!GS.play)save()};
+$('#gWind').onchange=e=>{GS.wind=e.target.checked;garden.setWind(GS.wind);save();mark()};
+$('#gLine').onchange=e=>{GS.line=e.target.checked;edge.uniforms.uGL.value=GS.line?1:0;save();mark()};
+$('#gDraw').onclick=()=>{GS.draw=!GS.draw;syncGardenUi()};
+$('#gUndo').onclick=()=>{if(garden.undo()){gInfo();save();mark()}else toast('지울 화단이 없어요')};
+$('#gClear').onclick=()=>{if(!garden.beds.length)return;if(!confirm('화단을 모두 지울까요?'))return;garden.clear();gInfo();save();mark()};
+$('#gReroll').onclick=()=>{if(!garden.beds.length)return toast('먼저 화단을 그려 주세요');garden.reroll();gInfo();save();mark();toast('새로 심었어요')};
+// 면 위에 영역 그리기: 처음 누른 면의 평면 위로 계속 투영해서 점을 모은다
+let gDraw=null;const gLineMat=new THREE.LineBasicMaterial({color:0x2546d8,depthTest:false,transparent:true});
+const gStep=()=>Math.max(.08,radius*.004);
+function gHit(e){setRay(e);const hs=ray.intersectObjects(model?[model,ground]:[ground],true).filter(cutVisible);
+ for(const h of hs){if(!h.face)continue;const n=h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize();if(n.y<0)n.negate();return n.y>.35?{p:h.point.clone(),n}:'wall'}return null}
+function gPreview(){if(gDraw.line){scene.remove(gDraw.line);gDraw.line.geometry.dispose()}const off=gDraw.n.clone().multiplyScalar(.03);
+ gDraw.line=new THREE.Line(new THREE.BufferGeometry().setFromPoints([...gDraw.pts,gDraw.pts[0]].map(p=>p.clone().add(off))),gLineMat);gDraw.line.renderOrder=999;scene.add(gDraw.line)}
+cv.addEventListener('pointerdown',e=>{if(S.tab!=='garden'||!GS.draw||e.button!==0)return;const h=gHit(e);if(!h)return;if(h==='wall'){toast('바닥이나 윗면에서 시작해 주세요');return}
+ e.stopImmediatePropagation();cv.focus();controls.enabled=false;try{cv.setPointerCapture(e.pointerId)}catch(_){}
+ gDraw={n:h.n,plane:new THREE.Plane().setFromNormalAndCoplanarPoint(h.n,h.p),pts:[h.p]}},{capture:true});
+cv.addEventListener('pointermove',e=>{if(!gDraw)return;setRay(e);const v=new THREE.Vector3();if(!ray.ray.intersectPlane(gDraw.plane,v))return;
+ if(gDraw.pts[gDraw.pts.length-1].distanceTo(v)<gStep())return;gDraw.pts.push(v);gPreview();mark()},{capture:true});
+cv.addEventListener('pointerup',e=>{if(!gDraw)return;e.stopImmediatePropagation();const d=gDraw;gDraw=null;controls.enabled=true;if(d.line){scene.remove(d.line);d.line.geometry.dispose()}
+ if(d.pts.length<4){toast('조금 더 크게 둘러 그려 주세요');mark();return}
+ const b=garden.addBedFromPoints(d.pts,d.n,GS.comp);if(!b){toast('영역이 너무 작아요');mark();return}
+ toast(`${garden.COMPS.find(c=>c.id===GS.comp).ko} · ${b.plants.length.toLocaleString()}주 심었어요${b.plants.length>=3000?' (한 화단 최대치)':''}`);gInfo();save();mark()},{capture:true});
+syncGardenUi();
+
 /* ---------- 탭 ---------- */
 $$('.tab').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;$$('.tab').forEach(x=>x.setAttribute('aria-selected',x===b));$$('.pane').forEach(p=>p.classList.toggle('on',p.id==='p-'+S.tab));
  outline.selectedObjects=S.tab==='mat'&&S.sel?(S.sel.type==='group'?groups.get(S.sel.key).items.map(i=>i.mesh):[S.sel.it.mesh]):S.tab==='ppl'&&selPerson&&!selPerson.userData.cut?[selPerson]:[];
- $('#help').textContent=S.tab==='ppl'?'사람을 고르고 바닥 클릭 · 놓인 사람은 끌어서 이동':S.tab==='mat'?'드래그 회전 · 우클릭 드래그 이동 · 휠 줌 · 클릭 선택 · Shift+클릭 객체 하나':'드래그 회전 · 우클릭 드래그 이동 · 휠 줌';mark()});
+ cv.style.cursor=S.tab==='garden'&&GS.draw?'crosshair':'';$('#help').textContent=S.tab==='garden'?(GS.draw?'바닥·윗면에서 드래그해 화단 그리기 · 우클릭 드래그 이동 · 휠 줌':'드래그 회전 · 우클릭 드래그 이동 · 휠 줌'):S.tab==='ppl'?'사람을 고르고 바닥 클릭 · 놓인 사람은 끌어서 이동':S.tab==='mat'?'드래그 회전 · 우클릭 드래그 이동 · 휠 줌 · 클릭 선택 · Shift+클릭 객체 하나':'드래그 회전 · 우클릭 드래그 이동 · 휠 줌';mark()});
 
 /* ---------- 저장 (이 브라우저) ---------- */
 let saved={},saveT;
 function save(){clearTimeout(saveT);saveT=setTimeout(()=>{if(!modelName)return;const ov={};items.forEach(it=>{if(it.mesh.userData.ov)ov[it.mesh.userData.idx]=it.mesh.userData.ov});
- const data={a:Object.fromEntries([...groups.values()].map(g=>[g.key,g.a])),ov,light:S.light,look:S.look,shot:S.shot,shots:S.shots,scenes:S.scenes||[],cam:{p:camera.position.toArray(),t:controls.target.toArray()},people:pplGroup.children.map(p=>({...p.userData.spec,pos:p.position.toArray()})),ppl:{style:S.ppl.style,seed:S.ppl.seed},exp:S.exp,ui:S.ui};
+ const data={a:Object.fromEntries([...groups.values()].map(g=>[g.key,g.a])),ov,light:S.light,look:S.look,shot:S.shot,shots:S.shots,scenes:S.scenes||[],cam:{p:camera.position.toArray(),t:controls.target.toArray()},people:pplGroup.children.map(p=>({...p.userData.spec,pos:p.position.toArray()})),ppl:{style:S.ppl.style,seed:S.ppl.seed},exp:S.exp,ui:S.ui,garden:{beds:garden.serialize(),month:garden.month,comp:GS.comp,wind:GS.wind,line:GS.line}};
  try{localStorage.setItem('collage:'+modelName,JSON.stringify(data))}catch(e){}},400)}
 function loadSaved(){saved={};try{saved=JSON.parse(localStorage.getItem('collage:'+modelName)||'{}')||{}}catch(e){}
  if(saved.a)for(const [k,a] of Object.entries(saved.a))if(groups.has(k)&&libById(a.mat))groups.get(k).a={...defA(),...a};
  if(saved.ov)items.forEach(it=>{const o=saved.ov[it.mesh.userData.idx];if(o)it.mesh.userData.ov=o});
  ['light','look','shot','exp'].forEach(k=>saved[k]&&Object.assign(S[k],saved[k]));if(saved.ui)Object.assign(S.ui,saved.ui);try{syncUiExtra()}catch(e){}try{renderSkies()}catch(e){}if(typeof S.ui.lines!=='string')S.ui.lines='white';lineStyle();$('#tLines').value=S.ui.lines;$('#tShadow').checked=S.ui.shadow;S.light.ao=false;S.shot.aspect='화면';S.shots=saved.shots||[];S.scenes=saved.scenes||[];if(saved.ppl)Object.assign(S.ppl,saved.ppl);syncAll();renderFigs();
- if(saved.cam){camera.position.fromArray(saved.cam.p);controls.target.fromArray(saved.cam.t);controls.update()}else homeView()}
+ if(saved.cam){camera.position.fromArray(saved.cam.p);controls.target.fromArray(saved.cam.t);controls.update()}else homeView()
+ restoreGarden(saved.garden)}
 
 /* ---------- 모델 불러오기 ---------- */
 const gltfL=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -940,7 +1016,8 @@ $('#zup').onclick=()=>{zup=!zup;if(model){fitModel();applyLight();homeView();mar
 
 /* ---------- 렌더 루프 ---------- */
 let last=performance.now();
-function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;moveKeys(dt);if(controls.update())dirty=true;if(!dirty)return;dirty=false;
+function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;moveKeys(dt);if(controls.update())dirty=true;
+ if(garden.beds.length){if(GS.wind){garden.tick(now/1000);dirty=true}if(GS.play){garden.setMonth(garden.month+dt*.8);GS.month=garden.month;syncGardenMonth();dirty=true}}if(!dirty)return;dirty=false;
  syncCam();faceCam();syncSky();syncClip();composer.render()}
 requestAnimationFrame(loop);
 
