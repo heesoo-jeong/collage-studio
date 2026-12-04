@@ -115,7 +115,7 @@ dialog img{max-width:100%;max-height:70vh;display:block;margin:10px auto}
  <label class="btn" for="file">모델 열기</label>
  <input type="file" id="file" accept=".glb,.gltf,.obj" hidden>
  <select id="unit" class="btn sm" aria-label="모델 단위" hidden><option value="auto">단위 자동</option><option value="m">m</option><option value="cm">cm</option><option value="mm">mm</option></select>
- <select id="tLines" class="btn sm" aria-label="선"><option value="white">흰 선</option><option value="black">검은 선</option><option value="silB">실루엣만 (검정)</option><option value="silW">실루엣만 (흰색)</option><option value="none">선 없음</option></select><span id="silctl" hidden style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--mute)">굵기<input type="range" id="tSilW" min="1" max="12" step=".5" style="width:70px"><output id="tSilWo">2</output></span><label class="chk" style="margin:0 4px"><input type="checkbox" id="tShadow"> 그림자</label>
+ <select id="tLines" class="btn sm" aria-label="선"><option value="white">흰 선</option><option value="black">검은 선</option><option value="silB">실루엣만 (검정)</option><option value="silW">실루엣만 (흰색)</option><option value="none">선 없음</option></select><span id="silctl" hidden style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--mute)">굵기<input type="range" id="tSilW" min="1" max="12" step=".5" style="width:70px"><output id="tSilWo">2</output></span><select id="tArt" class="btn sm" aria-label="조경 화풍" title="조경(식물·화단)만 화풍 바꾸기"></select><label class="chk" style="margin:0 4px"><input type="checkbox" id="tShadow"> 그림자</label>
  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute);margin-right:6px">렌즈<input type="range" id="tLens" min="10" max="85" step="1" style="width:90px"><output id="tLensO" style="min-width:38px">24mm</output></label>
  <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute)">재질 크기<input type="range" id="tTexK" min="-1" max="3" step=".05" style="width:80px"><output id="tTexKo" style="min-width:30px">1×</output></span>
  <span id="shctl" hidden style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute)">해 방향<input type="range" id="tSunAz" min="0" max="360" step="1" style="width:90px">진하기<input type="range" id="tShK" min=".05" max=".8" step=".01" style="width:70px">그레인<input type="range" id="tShG" min="0" max="1" step=".01" style="width:70px"></span>
@@ -279,6 +279,7 @@ import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {createGarden} from './garden.js';
+import {ArtPass,ART} from './art.js';
 {
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -291,7 +292,7 @@ const S={tab:'mat',sel:null,
  light:{az:110,alt:40,sun:2.8,suncol:'#fff1de',soft:3,shadow:.9,amb:.6,shcol:'#dfe6f0',ao:false,aoI:.8,exp:1},
  look:{mode:'collage',lineW:0,lineA:.8,lineC:'#2a2b2e',bg:'grad',c1:'#dce3ea',c2:'#f5f3ee',grain:.35,vig:.22,sat:.95,warm:.1,con:1,bri:0,gloss:.35},
  shot:{aspect:'화면',fov:45,vcorr:false},shots:[],
- ppl:{style:'water',fig:null,seed:1},exp:{size:2400},ui:{view:'persp',lines:'white',shadow:false,sunAz:null,shK:.3,cut:{on:false,axis:'z',t:.5,flip:false,color:'#1e1f22'}}};
+ ppl:{style:'water',fig:null,seed:1},exp:{size:2400},ui:{view:'persp',lines:'white',art:'none',shadow:false,sunAz:null,shK:.3,cut:{on:false,axis:'z',t:.5,flip:false,color:'#1e1f22'}}};
 let modelName='', unitMode='auto', zup=false, dirty=true;
 const mark=()=>{dirty=true};
 
@@ -380,7 +381,13 @@ function buildCap(){capScene.clear();const seen=new Set();for(const it of items)
   const mt=Array.isArray(m.material)?m.material[0]:m.material;if(mt&&mt.transparent&&mt.opacity<.9)continue;if(!m.userData.closed&&!m.userData.thick)continue;
   m.updateWorldMatrix(true,false);for(const mat of[stBack,stFront]){const sm=new THREE.Mesh(m.geometry,mat);sm.matrixAutoUpdate=false;sm.matrix.copy(m.matrixWorld);sm.renderOrder=1;capScene.add(sm)}}capScene.add(capMesh)}
 const capPass={enabled:true,needsSwap:false,clear:false,renderToScreen:false,setSize(){},dispose(){},render(rd,wb,rb){if(!S.ui.cut||!S.ui.cut.on||!capScene.children.length)return;const ac=rd.autoClear;rd.autoClear=false;rd.setRenderTarget(rb);rd.clearStencil();rd.render(capScene,cam());rd.autoClear=ac}};
-composer.addPass(renderPass);composer.addPass(capPass);composer.addPass(gtao);composer.addPass(edge);composer.addPass(outline);composer.addPass(new OutputPass());composer.addPass(style);
+/* 화풍: 렌더 결과(모델·식물·사람 전부)를 유화·수채화·연필 등으로 다시 그린다 (art.js) */
+const art=new ArtPass({scene,getCamera:cam,hideForDepth:()=>[pplGroup],getDist:()=>Math.max(1,(typeof radius==='number'?radius:10)/14),gain:.85,maskRoot:null});art.gains={pen:.38,dither:.6};
+const paperMat=new THREE.MeshStandardMaterial({color:0xf3f0e9,roughness:.9,flatShading:true,side:THREE.DoubleSide});
+{const rr=renderPass.render.bind(renderPass);renderPass.render=(...a)=>{if(!(art.enabled&&art.style==='paper'))return rr(...a);
+ const keep=[];for(const o of garden.meshes()){keep.push([o,o.material]);o.material=paperMat}
+ rr(...a);for(const [o,m] of keep)o.material=m}}
+composer.addPass(renderPass);composer.addPass(capPass);composer.addPass(gtao);composer.addPass(edge);composer.addPass(outline);composer.addPass(art);composer.addPass(new OutputPass());composer.addPass(style);
 
 /* ---------- 절차적 재질 텍스처 ---------- */
 const cvs=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
@@ -548,7 +555,7 @@ const COLLAGE=`gl_FragDepth=gl_FragCoord.z;if(uMode>.5){vec3 cb=diffuseColor.rgb
 #include <opaque_fragment>`;
 function collagePatch(sh){Object.assign(sh.uniforms,G);sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uMode,uExp,uSoftS,uCut,uGrain;uniform sampler2D uGrainT;uniform vec3 uShade,uLit,uPoche;').replace('#include <opaque_fragment>',COLLAGE)}
 /* ---------- 정원: 면 위에 그린 영역에 식물을 심는다 (garden.js) ---------- */
-const garden=createGarden({extraPatch:collagePatch});scene.add(garden.group);
+const garden=createGarden({extraPatch:collagePatch});scene.add(garden.group);art.maskRoot=garden.group;
 const gardenIdMat=new THREE.ShaderMaterial({uniforms:{uC:{value:new THREE.Color(0,1,1)}},side:THREE.DoubleSide,clipping:true,vertexShader:'#include <common>\n#include <clipping_planes_pars_vertex>\nvoid main(){\n#include <begin_vertex>\n#include <project_vertex>\n#include <clipping_planes_vertex>\n}',fragmentShader:'uniform vec3 uC;\n#include <clipping_planes_pars_fragment>\nvoid main(){\n#include <clipping_planes_fragment>\ngl_FragColor=vec4(uC,1.);}'});
 /* ---------- 삼평면 매핑 재질: UV 없이 실제 크기로 패턴을 붙임 ---------- */
 const matCache=new Map(), allMats=new Set();
@@ -862,7 +869,7 @@ function sceneThumb(){composer.render();const c=cvs(160,Math.round(160*cv.height
 function applyScene(sc){const d=JSON.parse(JSON.stringify(sc.d));
  for(const g of groups.values())if(d.a&&d.a[g.key]&&libById(d.a[g.key].mat))g.a={...defA(),...d.a[g.key]};
  items.forEach(it=>{const o=d.ov&&d.ov[it.mesh.userData.idx];if(o)it.mesh.userData.ov=o;else delete it.mesh.userData.ov});
- Object.assign(S.ui,d.ui);Object.assign(S.shot,d.shot||{});syncUiExtra();renderSkies();lineStyle();$('#tLines').value=S.ui.lines;
+ Object.assign(S.ui,d.ui);Object.assign(S.shot,d.shot||{});syncUiExtra();renderSkies();lineStyle();$('#tLines').value=S.ui.lines;applyArt();
  camera.position.fromArray(d.cam.p);controls.target.fromArray(d.cam.t);controls.update();
  applyAll();buildGroups();updateSel();applyLook();applyShot();restoreUi();
  [...pplGroup.children].forEach(p=>removePerson(p,true));(d.people||[]).forEach(s=>{try{pplGroup.add(makePerson(s))}catch(e){}});
@@ -888,7 +895,7 @@ const inCutBox=p=>p.x>cutBox.min.x&&p.x<cutBox.max.x&&p.z>cutBox.min.z&&p.z<cutB
 const cutVisible=h=>!(S.ui.cut.on&&cutPlane.distanceToPoint(h.point)<0&&inCutBox(h.point));
 /* 단면은 건물 주변 영역 안에서만 자른다(도시·지형 전체가 잘리지 않게): 자르는 면 + 영역 네 면을 '모두' 넘을 때만 잘림 */
 function syncClip(){const f=m=>{if(!m||m===capMat||m.clippingPlanes===CLIP)return;m.clippingPlanes=CLIP;m.clipIntersection=true;m.needsUpdate=true};
- const g=ground&&ground.material;scene.traverse(o=>{if(o.material&&o.material!==g)(Array.isArray(o.material)?o.material:[o.material]).forEach(f)});capScene.traverse(o=>o.material&&f(o.material));f(normalMat);idMats.forEach(f)}
+ const g=ground&&ground.material;scene.traverse(o=>{if(o.material&&o.material!==g)(Array.isArray(o.material)?o.material:[o.material]).forEach(f)});capScene.traverse(o=>o.material&&f(o.material));f(normalMat);idMats.forEach(f);f(art.depthMat);f(paperMat)}
 $('#cutOn').onchange=e=>{S.ui.cut.on=e.target.checked;if(S.ui.cut.on&&S.ui.cut.axis==='y'&&S.ui.cut.t===.5)S.ui.cut.t=Math.min(1,Math.max(0,(floorY+1.2-modelBox.min.y)/(modelBox.max.y-modelBox.min.y)));applyCut();save()};
 $$('#cutAx .btn').forEach(b=>b.onclick=()=>{const c=S.ui.cut;c.axis=b.dataset.v;c.t=c.axis==='y'?Math.min(1,Math.max(0,(floorY+1.2-modelBox.min.y)/(modelBox.max.y-modelBox.min.y))):.5;c.flip=false;applyCut();save()});
 $('#cutT').oninput=e=>{S.ui.cut.t=+e.target.value;applyCut();save()};
@@ -1000,7 +1007,7 @@ function loadSaved(){saved={};try{saved=JSON.parse(localStorage.getItem('collage
  if(saved.ov)items.forEach(it=>{const o=saved.ov[it.mesh.userData.idx];if(o)it.mesh.userData.ov=o});
  ['light','look','shot','exp'].forEach(k=>saved[k]&&Object.assign(S[k],saved[k]));if(saved.ui)Object.assign(S.ui,saved.ui);try{syncUiExtra()}catch(e){}try{renderSkies()}catch(e){}if(typeof S.ui.lines!=='string')S.ui.lines='white';lineStyle();$('#tLines').value=S.ui.lines;$('#tShadow').checked=S.ui.shadow;S.light.ao=false;S.shot.aspect='화면';S.shots=saved.shots||[];S.scenes=saved.scenes||[];if(saved.ppl)Object.assign(S.ppl,saved.ppl);syncAll();renderFigs();
  if(saved.cam){camera.position.fromArray(saved.cam.p);controls.target.fromArray(saved.cam.t);controls.update()}else homeView()
- restoreGarden(saved.garden)}
+ restoreGarden(saved.garden);applyArt()}
 
 /* ---------- 모델 불러오기 ---------- */
 const gltfL=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -1017,6 +1024,7 @@ $('#zup').onclick=()=>{zup=!zup;if(model){fitModel();applyLight();homeView();mar
 /* ---------- 렌더 루프 ---------- */
 let last=performance.now();
 function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-last)/1000);last=now;moveKeys(dt);if(controls.update())dirty=true;
+ if(art.animated){art.tick(now/1000);dirty=true}
  if(garden.beds.length){if(GS.wind){garden.tick(now/1000);dirty=true}if(GS.play){garden.setMonth(garden.month+dt*.8);GS.month=garden.month;syncGardenMonth();dirty=true}}if(!dirty)return;dirty=false;
  syncCam();faceCam();syncSky();syncClip();composer.render()}
 requestAnimationFrame(loop);
@@ -1042,6 +1050,9 @@ function lineStyle(){const m=S.ui.lines,sil=m==='silB'||m==='silW',wh=m==='white
 $('#tSilW').oninput=e=>{S.ui.silW=+e.target.value;edge.uniforms.uSilW.value=S.ui.silW;$('#tSilWo').textContent=S.ui.silW;save();mark()};
 $('#tLines').value=S.ui.lines;$('#tShadow').checked=S.ui.shadow;$('#shctl').hidden=!S.ui.shadow;$('#tShK').value=S.ui.shK;
 $('#tLines').onchange=e=>{S.ui.lines=e.target.value;lineStyle();applyLook();save()};lineStyle();
+$('#tArt').innerHTML=Object.entries(ART).map(([k,v])=>`<option value="${k}">${k==='none'?v:'조경: '+v}</option>`).join('');
+function applyArt(){const k=ART[S.ui.art]?S.ui.art:'none';S.ui.art=k;art.style=k;art.enabled=k!=='none';$('#tArt').value=k;mark()}
+$('#tArt').onchange=e=>{S.ui.art=e.target.value;applyArt();save();if(S.ui.art!=='none')toast('조경 화풍: '+ART[S.ui.art])};applyArt();
 $('#tShadow').onchange=e=>{S.ui.shadow=e.target.checked;$('#shctl').hidden=!S.ui.shadow;applyLight();save()};
 $('#tSunAz').oninput=e=>{S.light.az=+e.target.value;S.ui.sunAz=S.light.az;applyLight();save()};
 $('#tShK').oninput=e=>{S.ui.shK=+e.target.value;applyLight();save()};
